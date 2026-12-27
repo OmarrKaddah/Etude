@@ -1,0 +1,2 @@
+import fs from 'node:fs'; import { fileURLToPath } from 'node:url'; import { DOMParser } from '@xmldom/xmldom'; import { readMusicXML } from '../web/js/musicxml.js';
+export const root = fileURLToPath(new URL('..', import.meta.url)); export const parse = (x) => readMusicXML(x, { DOMParserImpl: DOMParser }); export const lib = (id) => parse(fs.readFileSync(`${root}web/library/${id}.xml`, 'utf8')).score;
