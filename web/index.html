@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Étude</title>
+<meta name="claude:search" content="Étude is a piano tutor that listens to a real piano. The home screen is a candlelit 3D upright piano-organ you can play; practice shows sheet music with notes falling as light onto the keys. It follows your playing, marks each bar, replays your take, arranges any song or ensemble recording for two hands at five levels, teaches Arabic maqamat with true quarter tones, trains note reading and plans daily sessions. Similar to Synthesia, Flowkey or Simply Piano.">
+<link rel="stylesheet" href="app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%238f1d2c'/%3E%3Cpath d='M7 8h5v16H7zM13.5 8h5v16h-5zM20 8h5v16h-5z' fill='%23fcf6e8'/%3E%3Cpath d='M11 8h3.5v9H11zM17.5 8H21v9h-3.500z' fill='%23120c13'/%3E%3C/svg%3E">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.500z"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+<symbol id="i-hear" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></symbol><symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5"/></symbol>
+<symbol id="i-read" viewBox="0 0 24 24"><path d="M3 6h18M3 10h18M3 14h18M3 18h18"/><ellipse cx="14" cy="14" rx="2.600" ry="2" fill="currentColor"/><path d="M16.500 13.500V4"/></symbol><symbol id="i-add" viewBox="0 0 24 24"><path d="M3 12c2-7 4 7 6 0s4-9 6-1 3 5 6 0"/></symbol>
+<symbol id="i-fork" viewBox="0 0 24 24"><path d="M8.500 3v7a3.500 3.500 0 0 0 7 0V3M12 13.500V21M5 5.500q-1.800 2 0 4M19 5.500q1.800 2 0 4"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M6 6h12v12H6zM12 3.500 20.500 12 12 20.500 3.500 12z"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></symbol><symbol id="i-hand" viewBox="0 0 24 24"><path d="M7 12V6.500a1.500 1.500 0 0 1 3 0V11M10 10V4.500a1.500 1.500 0 0 1 3 0V10M13 10.500V6a1.500 1.500 0 0 1 3 0v6M16 11a1.500 1.500 0 0 1 3 0v4c0 3.500-2.500 6-6 6-3 0-4.500-1.500-6-4l-2-3.500a1.400 1.400 0 0 1 2.300-1.500L9 14"/></symbol>
+<symbol id="i-coach" viewBox="0 0 24 24"><path d="M4 5h16v11H11l-5 4v-4H4zM8 9h8M8 12h5"/></symbol>
+</defs></svg>
+
+<header class="nav"><div class="wrap">
+  <a class="brand" href="#home">Étude</a>
+  <a class="tab" href="#pieces">Pieces</a><a class="tab" href="#maqam">Maqam</a><a class="tab" href="#read">Read</a><a class="tab" href="#progress">Progress</a>
+  <a class="tab" href="#piano" aria-label="Your piano and settings" title="Your piano and settings"><svg class="i"><use href="#i-fork"/></svg></a>
+</div></header>
+
+<section id="v-home" class="view">
+  <div class="room">
+    <div id="room3d"></div>
+    <div class="wrap greet"><div>
+      <h1 id="greet">Good evening.</h1>
+      <p class="say" id="say">Your piano is waiting.</p>
+      <ol class="plan" id="plan"></ol>
+      <div class="go"><button class="primary" id="goSession"><svg class="i" style="fill:currentColor;stroke:none"><use href="#i-play"/></svg><span id="goTxt">Start today’s session</span></button><button id="ghostBtn" aria-pressed="false"><svg class="i"><use href="#i-hear"/></svg><span>Hear it play</span></button></div>
+    </div></div>
+    <p class="hint3d">Play the keys, or type A to K.<br>Pull a stop to change the voice.</p>
+  </div>
+  <div class="wrap">
+    <div class="band"><div class="trio">
+      <button id="qAdd"><svg class="i"><use href="#i-add"/></svg><b>Bring any song</b><span>A recording, MIDI or sheet music, turned into two hands at your level</span></button>
+      <button id="qMaqam"><svg class="i"><use href="#i-star"/></svg><b>Learn the maqamat</b><span>Twelve modes with their real quarter tones, and the rhythms under them</span></button>
+      <button id="qPiano"><svg class="i"><use href="#i-fork"/></svg><b>Teach it your piano</b><span id="qPianoSub">A one-minute tuning check</span></button>
+    </div></div>
+    <div class="band"><div class="row between"><h2>On your music stand</h2><a href="#pieces" class="soft">All pieces</a></div><div class="shelf" id="homeShelf"></div></div>
+    <div class="band"><div class="nums"><div><b id="todayMin">0</b><span>minutes today</span></div><div><b id="homeStreak">0</b><span>days in a row</span></div><div><b id="homeBars">0</b><span>bars mastered</span></div></div></div>
+  </div>
+</section>
+
+<section id="v-practice" class="view">
+  <div class="sessionbar" id="sessionBar" hidden><div class="dots" id="sDots"></div><b id="sTitle"></b><span id="sWhy" style="flex:1"></span><button id="sNext">Next</button><button id="sEnd" aria-label="End session"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="ptop">
+    <a href="#pieces" class="btn quiet" style="padding:0 6px" aria-label="Back to pieces"><svg class="i"><use href="#i-back"/></svg></a>
+    <div class="grow"><h1 id="pTitle">Practice</h1><div class="by" id="pSub"></div></div>
+    <div class="seg" id="viewSeg" role="group" aria-label="View"><button data-v="both">Both</button><button data-v="score">Score</button><button data-v="light">Light</button><button data-v="concert">Concert</button></div>
+    <button id="hearBtn" aria-label="Hear it"><svg class="i"><use href="#i-hear"/></svg><span class="btnlabel">Hear it</span></button>
+    <button id="optBtn" aria-label="Practice options"><svg class="i"><use href="#i-tune"/></svg><span class="btnlabel">Options</span></button>
+  </div>
+  <div class="ribbon" id="ribbon" role="group" aria-label="Bars. Drag to choose which ones to practise."><div class="cells" id="cells"></div><div class="sel" id="sel"></div><div class="head" id="head" hidden></div></div>
+  <div class="pbody" id="pbody" data-view="both">
+    <div class="paper" id="scoreBox" tabindex="0" aria-label="Sheet music"><div class="empty">Opening the score…</div></div>
+    <div class="stage" id="stage"><div class="cue" id="cue" aria-live="polite"><b></b><span></span></div><div class="hud" id="hud" hidden><div class="l"><b id="hScore">0</b><span id="hBest"></span></div><div class="r"><b id="hMult">×1</b><span id="hStreak">0 in a row</span><i class="mbar"><i id="hBar"></i></i></div></div></div>
+  </div>
+  <div class="dock">
+    <div class="l"><div class="seg" id="handSeg" role="group" aria-label="Hands"><button data-v="L">Left</button><button data-v="both">Both</button><button data-v="R">Right</button></div></div>
+    <button class="primary play" id="playBtn" aria-label="Start listening"><svg><use href="#i-play"/></svg></button>
+    <div class="r"><div class="tempo" role="group" aria-label="Tempo"><button id="slower" class="quiet" aria-label="Slower">−</button><output id="tempoOut">90</output><span>bpm</span><button id="faster" class="quiet" aria-label="Faster">+</button></div><button id="modeBtn" title="How it listens"><svg class="i"><use href="#i-hand"/></svg><span id="modeBtnTxt">Waits for you</span></button></div>
+  </div>
+</section>
+
+<main class="wrap">
+<section id="v-pieces" class="view page">
+  <h1>Pieces</h1><p class="lead">Learn the classics as written, or bring your own song. Étude separates the instruments, works out who plays what, and writes it for two hands.</p>
+  <label class="drop" id="drop"><svg class="i"><use href="#i-add"/></svg><b>Add a song</b><span class="btn primary">Choose a file</span><span class="soft">MP3, WAV, MP4 or any recording · MIDI · MusicXML. Drop it here.</span><input id="importFile" class="sr" type="file" accept=".musicxml,.xml,.mxl,.mid,.midi,audio/*,video/*"></label>
+  <div id="work"></div>
+  <div id="pieceRows"></div>
+</section>
+
+<section id="v-maqam" class="view page">
+  <h1>The maqamat</h1><p class="lead">A maqam is a scale with a personality: where it rests, where it leans, how it climbs. Some use notes that lie between the piano’s keys. Here those keys are retuned, so you hear and play the real thing.</p>
+  <div class="maq"><svg class="wheel" id="wheel" viewBox="-215 -215 430 430" role="group" aria-label="Choose a maqam"></svg>
+    <div><div class="mname"><h2 id="mqName" style="font-size:clamp(34px,4vw,48px)"></h2><span class="ar" id="mqAr" lang="ar" dir="rtl"></span></div><p class="soft" id="mqMood" style="margin-top:6px"></p><svg class="scale" id="mqScale"></svg>
+      <div class="row" style="margin-top:8px"><button class="primary" id="mqHear">Hear it</button><button id="mqPractise">Practise it</button><label class="switch small" id="mqTuneL" style="gap:10px"><span>Retune the keys</span><input type="checkbox" id="mqTune" checked></label></div></div></div>
+  <div class="kbox" id="kbMaqam"></div>
+  <p class="note" id="mqNote"></p>
+  <h2 class="sec">The rhythms</h2><p class="soft" style="margin-top:6px">Tap one to play over it. It keeps going while you practise.</p><div class="iqa" id="iqa"></div>
+</section>
+
+<section id="v-read" class="view page">
+  <div class="row between"><h1>Read at sight</h1><div class="seg" id="readSeg"><button data-v="notes" aria-pressed="true">Note cards</button><button data-v="frag">Bars from my pieces</button></div></div>
+  <div class="flash" id="flash"></div><p class="answer" id="answer" aria-live="polite"></p>
+  <div class="readkb" id="kbdRead"></div>
+  <div class="row" style="justify-content:center;margin-top:18px"><button class="primary" id="readMic">Answer with my piano</button><button id="readSkip">Show me</button></div>
+  <div class="nums" id="readStats" style="margin-top:34px;justify-content:center;text-align:center"></div><p class="soft small" id="stageLine" style="text-align:center;margin-top:16px"></p>
+</section>
+
+<section id="v-progress" class="view page">
+  <h1>Progress</h1>
+  <div class="grid3"><div><span class="soft">Days in a row</span><div class="big" id="streak">0</div><div class="small soft" id="streakSub"></div></div><div><span class="soft">Minutes, last two weeks</span><div class="days" id="dayBars"></div><div class="dl" id="dayLbl"></div></div><div><span class="soft">Notes read correctly</span><div class="big" id="readBig">–</div><div class="small soft" id="readSub"></div></div></div>
+  <h2 class="sec">Bar by bar</h2><p class="soft">Green is solid, amber needs work, red needs attention.</p><div id="masteryList"></div>
+  <details class="sec"><summary>Back up your progress</summary><p class="small soft" id="storeKind"></p><div class="row" style="margin:10px 0"><button id="copyBackup">Copy backup</button><button id="restoreBackup">Restore pasted backup</button></div><textarea id="backupText" aria-label="Backup text" placeholder="Paste a backup here to restore it"></textarea></details>
+</section>
+
+<section id="v-piano" class="view page">
+  <h1>Your piano</h1><p class="lead">Old pianos sit a little flat and each has its own voice. Three quick checks teach Étude yours.</p>
+  <div class="steps">
+    <div class="step"><div class="n" id="n1">1</div><div><h3>Tuning</h3><div class="soft small" id="resTune"></div></div><div class="row"><button class="primary" data-cal="tune">Listen</button><label class="btn quiet small">Use a recording<input type="file" class="sr" accept="audio/*,video/*" id="calFile"></label></div></div>
+    <div class="step"><div class="n" id="n2">2</div><div><h3>Timing</h3><div class="soft small" id="resLat"></div></div><div class="row"><button data-cal="lat">Measure the delay</button></div></div>
+    <div class="step"><div class="n" id="n3">3</div><div><h3>Check what it hears</h3><div class="soft small" id="liveNotes" aria-live="polite">Play anything. The keys below light up as Étude hears them.</div></div><div class="row"><button data-cal="test">Start listening</button></div></div>
+  </div>
+  <div class="kbox" id="kbTest" style="height:120px"></div>
+  <p class="note" id="calNotice" hidden></p>
+  <h2 class="sec">Input and sound</h2>
+  <div class="form"><label>Listen to<select id="inputSel"><option value="mic">Microphone (acoustic piano)</option><option value="midi">MIDI keyboard</option></select></label><label>App voice<select id="stopSel"><option value="piano">Piano</option><option value="harmonium">Harmonium</option><option value="harpsichord">Harpsichord</option></select></label><label>Lowest key<select id="lowKey"></select></label><label>Highest key<select id="highKey"></select></label><label>Daily goal (minutes)<input id="goal" type="number" min="5" max="180" step="5" style="width:130px"></label></div><p class="small soft" id="midiLine" style="margin-top:10px"></p>
+  <h2 class="sec">Models on this computer</h2><p class="soft" id="engLine" style="max-width:66ch;margin-top:6px"></p><div class="eng" id="eng"></div><div id="engHow"></div>
+  <details class="sec"><summary>Experimental: which finger played it?</summary><p class="small soft" style="max-width:62ch">Point a camera straight down at the keys. Étude hears each note, the camera sees the finger, and both are compared with the fingering in your current piece.</p><div class="form"><label>Leftmost white key in view<select id="camLeft"></select></label><label>Rightmost white key in view<select id="camRight"></select></label><button id="camStart" style="align-self:end">Start camera</button></div><div class="cam" id="camBox" hidden><video id="camVideo" playsinline muted></video><canvas id="camCanvas"></canvas></div><p class="small soft" id="camStatus"></p><div class="chips" id="fingerLog"></div></details>
+</section>
+</main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-label="Practice options" aria-hidden="true">
+  <div class="row between" style="margin-bottom:14px"><h2>Options</h2><button id="drawerClose">Done</button></div>
+  <div class="opt"><b>How it listens</b><div class="choices" id="modeSeg"><button data-v="wait">It waits for you<span>The music moves on when you play the right keys.</span></button><button data-v="timed">Keep time<span>A count-in, a beat, and your timing is checked.</span></button><button data-v="free">Your own pace<span>No beat, but an uneven rhythm still shows.</span></button></div></div>
+  <div class="opt" id="ladderOpt"><label class="switch"><span><b style="font:560 18px var(--serif)">Speed ladder</b></span><input type="checkbox" id="ladder"></label><p class="soft">Loops the chosen bars. A clean pass goes up a step, a rough one comes back down, until you reach full tempo.</p></div>
+  <div class="opt" id="bandOpt"><label class="switch"><span><b style="font:560 18px var(--serif)">Étude plays the other hand</b></span><input type="checkbox" id="band"></label><p class="soft">In Concert and Keep time, when you practise one hand. Headphones help if you use the microphone.</p></div>
+  <div class="opt"><b>Help on the keys</b><div class="choices" id="hintSeg"><button data-v="auto">Fades as you improve<span>Bar by bar, from everything to nothing</span></button><button data-v="full">Everything<span>Keys, names and fingers</span></button><button data-v="keys">Keys only</button><button data-v="none">None<span>Just read</span></button></div></div>
+  <div class="opt" id="qtOpt" hidden><b>Quarter tones</b><div class="choices" id="qtSeg"><button data-v="retune">Retune the keys<span>True pitch. For the on-screen keys or a MIDI keyboard played through Étude.</span></button><button data-v="nearest">Nearest key<span>For an acoustic piano: the closest maqam it can play</span></button><button data-v="crush">Crush the two neighbours<span>The old pianist’s trick: brush the lower key, land on the upper</span></button></div></div>
+  <div class="opt"><b>Beat</b><select id="beatSel" style="width:100%"></select></div>
+  <div class="opt"><b>Keyboard</b><div class="seg" id="kbSeg"><button data-v="fit">Fit this piece</button><button data-v="full">All keys</button></div></div>
+  <div class="opt"><b>Check a recording</b><p class="soft" style="margin:0 0 10px">Recorded yourself on your phone? Get the same report from the file.</p><label class="btn">Choose a recording<input id="recFile" class="sr" type="file" accept="audio/*,video/*"></label></div>
+</aside>
+
+<section class="report" id="report" aria-label="How it went" aria-hidden="true">
+  <div class="stars" id="rStars" hidden></div>
+  <div class="rhead"><div class="big" id="rScore">–</div><div class="mid"><h2 id="rHead"></h2><p class="soft" id="rSub"></p></div><button id="reportClose" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="take" id="take" tabindex="0" aria-label="Your take, note by note"></div>
+  <div class="key"><span><i style="background:var(--ok)"></i>right</span><span><i style="background:var(--warn)"></i>right, off the beat</span><span><i style="background:none;border:1.5px dashed var(--bad)"></i>missed</span><span><i style="background:var(--bad)"></i>extra</span><span id="rSecond"></span></div>
+  <ul class="fixes" id="rFixes"></ul>
+  <div class="coach" id="coachBox"><h3><svg class="i"><use href="#i-coach"/></svg>Coach</h3><div class="txt" id="coachTxt"></div><div class="src" id="coachSrc"></div><form class="ask" id="askForm"><input type="text" id="askIn" aria-label="Ask the coach" placeholder="Ask about this take, or anything musical"><button>Ask</button></form></div>
+  <div class="row" style="margin-top:20px"><button class="primary" id="againBtn">Play again</button><button id="listenBack">Listen back</button><button id="rNext" hidden>Next in today’s session</button></div>
+</section>
+<div class="toast" id="toast" role="status"></div>
+<script src="vendor/opensheetmusicdisplay.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
