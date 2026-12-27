@@ -31,13 +31,25 @@ export class Synth {
     return this.ctx;
   }
   now() { return this.ensure().currentTime; }
-  async load(stop) {
-    const list = stop === 'piano' ? PIANO : stop === 'harpsichord' ? HARPS : [], map = this.bufs[stop]; if (!map || map.busy) return map?.busy;
-    // middle of the keyboard first: it is what people play first
-    map.busy = Promise.all([...list].sort((a, b) => Math.abs(a - 62) - Math.abs(b - 62)).map(async (m) => {
-      try { const r = await fetch(new URL(`../sounds/${stop}/${m}.mp3`, import.meta.url)); map.set(m, await this.ctx.decodeAudioData(await r.arrayBuffer())); } catch { /* the additive voice covers it */ }
-    }));
-    return map.busy;
+  async load(stop, listOverride = null) {
+    const full = stop === 'piano' ? PIANO : stop === 'harpsichord' ? HARPS : [], map = this.bufs[stop];
+    if (!map) return;
+    if (!listOverride && map.busy) return map.busy;
+    const list = listOverride ?? (stop === 'piano' ? full.filter((m) => m >= 33 && m <= 90) : full);
+    // middle of the keyboard first, in small batches so static hosts do not reject a burst of 30 fetches
+    const queue = [...list].filter((m) => !map.has(m)).sort((a, b) => Math.abs(a - 62) - Math.abs(b - 62));
+    const worker = async () => {
+      while (queue.length) {
+        const m = queue.shift();
+        try {
+          const r = await fetch(new URL(`../sounds/${stop}/${m}.mp3`, import.meta.url));
+          if (r.ok) map.set(m, await this.ctx.decodeAudioData(await r.arrayBuffer()));
+        } catch { /* the additive voice covers it */ }
+      }
+    };
+    const p = Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
+    if (!listOverride) map.busy = p;
+    return p;
   }
   setStop(s) { this.stop = s; this.ensure(); this.load(s); }
   setTuning(t) { this.tuning = t ?? new Array(12).fill(0); }
@@ -55,7 +67,12 @@ export class Synth {
       for (const [r, d, a] of [[1, -3, 0.5], [1, 4, 0.4], [2, 0, 0.18]]) { const o = ctx.createOscillator(), og = ctx.createGain(); if (r === 1) o.setPeriodicWave(this.reed); o.frequency.value = f * r; o.detune.value = d; og.gain.value = a; o.connect(og).connect(lp); o.start(t0); o.stop(t0 + dur + 0.4); v.nodes.push(o); }
       const a = 0.16 * (0.5 + vel * 0.5); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(a, t0 + 0.07); g.gain.setValueAtTime(a, t0 + Math.max(0.08, dur)); g.gain.linearRampToValueAtTime(0, t0 + Math.max(0.08, dur) + 0.12); end(v.nodes[0]);
     } else {
-      const map = this.bufs[stop]; let best = null; if (map?.size) for (const k of map.keys()) if (best === null || Math.abs(k - midi) < Math.abs(best - midi)) best = k;
+      const map = this.bufs[stop];
+      if (stop === 'piano' && (midi < 33 || midi > 90)) {
+        const nearest = PIANO.reduce((a, b) => (Math.abs(b - midi) < Math.abs(a - midi) ? b : a), 60);
+        if (!map.has(nearest) && !this._loadingExt?.has(nearest)) { (this._loadingExt ??= new Set()).add(nearest); this.load('piano', [nearest]); }
+      }
+      let best = null; if (map?.size) for (const k of map.keys()) if (best === null || Math.abs(k - midi) < Math.abs(best - midi)) best = k;
       if (best !== null && Math.abs(best - midi) <= 8) {
         const s = ctx.createBufferSource(); s.buffer = map.get(best); s.playbackRate.value = 2 ** ((midi - best + c / 100) / 12);
         const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.2; lp.frequency.value = stop === 'piano' ? 900 + 15000 * vel ** 2.2 : 14000; s.connect(lp).connect(g); s.start(t0); v.nodes.push(s);

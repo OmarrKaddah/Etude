@@ -22,7 +22,7 @@ import { detectKey, recognizeChords, skyline, scoreMelodyTracks, QUALITIES, chor
 import { assignFingering } from './fingering.js';
 import { rateScore } from './difficulty.js';
 import { reduceParts } from './reduce.js';
-import { hasQuarterTones, detectMaqam } from '../maqam.js';
+import { hasQuarterTones, detectMaqam, IQAAT } from '../maqam.js';
 
 export const LEVELS = {
   1: { name: 'First steps', grid: 1, harm: 'bar', lh: 'root', maxAcc: 1, rhRange: [60, 79], desc: 'Melody in quarter notes, one bass note per bar, easy key' },
@@ -79,15 +79,34 @@ function chooseTransposition(key, maxAcc, preferNone) {
 // ------------------------------------------------------------- melody
 function simplifyMelody(mel, grid, src) {
   if (grid <= 0.125) return mel.map((n) => ({ ...n }));
+  const sorted = [...mel].sort((a, b) => a.start - b.start);
+  // Tempo-aware Level-2 simplification: at ballad/vocal tempos (65-115 bpm), 16th notes last
+  // 130-230 ms and carry the vocal phrasing; at fast allegros (130+ bpm), thin notes faster than ~190 ms.
+  if (grid === 0.5) {
+    const minGap = Math.min(grid, Math.max(0.25, Math.round(((0.18 * (src.tempo || 90)) / 60) * 4) / 4));
+    const out = [];
+    for (let i = 0; i < sorted.length; i++) {
+      const n = sorted[i];
+      const prev = out[out.length - 1];
+      const start = Math.max(0, Math.round(n.start / minGap) * minGap);
+      if (prev && start - prev.start < minGap - EPS) {
+        if (n.dur > prev.dur + 0.1) out[out.length - 1] = { midi: n.midi, ...(n.cents ? { cents: n.cents } : {}), start: prev.start, dur: Math.max(minGap, n.dur), hand: 'R' };
+        continue;
+      }
+      if (prev && prev.start + prev.dur > start) prev.dur = Math.max(0.25, start - prev.start);
+      const dur = Math.max(0.25, Math.round(n.dur * 4) / 4);
+      out.push({ midi: n.midi, ...(n.cents ? { cents: n.cents } : {}), start, dur, hand: 'R' });
+    }
+    for (const n of out) n.dur = Math.min(n.dur, Math.max(1, barLen(src, measureIndex(src, n.start))));
+    return out;
+  }
   const cells = new Map();
-  for (const n of mel) {
-    const c = Math.floor(n.start / grid + EPS);
+  for (const n of sorted) {
+    const c = Math.max(0, Math.round(n.start / grid));
     const cur = cells.get(c);
-    // prefer the note that starts closest to the cell start, then the longest
     const score = -Math.abs(n.start - c * grid) * 4 + n.dur;
     if (!cur || score > cur.score) cells.set(c, { n, score });
   }
-  // notes sounding at a cell start with no onset in it continue (no new note)
   const keys = [...cells.keys()].sort((a, b) => a - b);
   const out = keys.map((c, i) => {
     const n = cells.get(c).n;
@@ -307,13 +326,27 @@ export function modalTonic(melody) {
   return w.indexOf(Math.max(...w));
 }
 
-function droneAccompaniment(src, tonicPc, level) {
+function droneAccompaniment(src, tonicPc, level, maqam = null) {
   const out = [];
   const add = (midi, start, dur) => out.push({ midi, start, dur, hand: 'L' });
   const low = nearestPitch(tonicPc, level <= 2 ? 48 : 43);
-  const fifth = low + 7, oct = low + 12;
+  // Use the maqam's true ghammaz (often 4th on Bayati/Hijaz/Kurd/Saba, 5th on Rast/Nahawand/Ajam)
+  const ghammazSemi = maqam && ['bayati', 'hijaz', 'kurd', 'saba'].includes(maqam.id) ? 5 : 7;
+  const fifth = low + ghammazSemi, oct = low + 12;
+  const isSamai = src.time[0] === 10 && src.time[1] === 8;
   for (const bar of bars(src)) {
     const b = beatOf(bar.time);
+    if (isSamai && level >= 3 && Math.abs(bar.len - 5) < EPS) {
+      // Authentic Sama'i Thaqil (10/8: Dum-Tak-Dum-Dum-Tak at eighths 0, 3, 5, 6, 7)
+      const hits = IQAAT.samai.hits;
+      hits.forEach(([pos, st], idx) => {
+        const next = idx + 1 < hits.length ? hits[idx + 1][0] : 10;
+        const d = Math.max(0.5, (next - pos) / 2);
+        if (st === 'D') { add(low, bar.start + pos / 2, d); if (level >= 4) add(oct, bar.start + pos / 2, d); }
+        else add(fifth, bar.start + pos / 2, d);
+      });
+      continue;
+    }
     // re-strike long bars every 4 quarter notes so the drone keeps sounding on a piano
     for (let t = bar.start; t < bar.start + bar.len - EPS; t += 4) {
       const d = Math.min(4, bar.start + bar.len - t);
@@ -336,12 +369,27 @@ function heterophony(rh) {
   return rh.filter((n) => n.dur >= 1.5 && n.midi - 12 >= 55).map((n) => ({ ...n, midi: n.midi - 12 }));
 }
 
+function makeBeatToSec(src) {
+  const beats = src.meta?.beats, shift = src.meta?.beatShift ?? 0, tempo = src.tempo || 90;
+  return (qn) => {
+    const b = qn + shift;
+    if (beats?.length >= 2) {
+      if (b <= 0) return beats[0] + b * (beats[1] - beats[0]);
+      const i = Math.floor(b);
+      if (i < beats.length - 1) return beats[i] + (b - i) * (beats[i + 1] - beats[i]);
+      const p = beats[beats.length - 1] - beats[beats.length - 2];
+      return beats[beats.length - 1] + (b - (beats.length - 1)) * p;
+    }
+    return (b * 60) / tempo;
+  };
+}
+
 // ------------------------------------------------------------- main
 // src: score-like {notes (qn), time, tempo, pickup, fifths?, title} plus optional
 //      tracks: [{name, notes}] for melody selection, melody: explicit melody notes
 // opts: {level, transpose: 'auto'|number, melodyTrack: index, keepMelody: bool,
 //        accompaniment: 'auto'|'chords'|'drone'}
-export function arrange(src, { level = 2, transpose = 'auto', melodyTrack = null, keepMelody = false, maxIter = 3, accompaniment: accMode = 'auto' } = {}) {
+export function arrange(src, { level = 2, transpose = 'auto', melodyTrack = null, keepMelody = false, maxIter = 4, accompaniment: accMode = 'auto' } = {}) {
   const all = src.notes;
   const key = detectKey(all.length ? all : [{ midi: 60, dur: 1 }]);
   if (src.fifths !== undefined && src.fifths !== null && src.source !== 'audio') {
@@ -361,18 +409,22 @@ export function arrange(src, { level = 2, transpose = 'auto', melodyTrack = null
   const mono = isMonophonic(all);
   const modal = modalEvidence(src, melody);
   const quarter = hasQuarterTones(all);
-  // quarter tones settle it: no Western triad contains one
-  const drone = accMode === 'drone' || (accMode === 'auto' && ((mono && modal.modal) || quarter));
-  const maqam = quarter || modal.modal ? detectMaqam(melody.length ? melody : all)[0] : null;
+  const isSamai = src.time[0] === 10 && src.time[1] === 8;
+  // quarter tones or Arabic 10/8 Sama'i settle it: Western triads fight the mode
+  const drone = accMode === 'drone' || (accMode === 'auto' && ((mono && modal.modal) || quarter || isSamai));
+  const maqam = quarter || modal.modal || isSamai || src.meta?.maqam ? detectMaqam(melody.length ? melody : all)[0] : null;
   const tonicPc = modalTonic(melody);
 
+  const beatToSec = makeBeatToSec(src);
+  const chroma = src.meta?.chroma ?? null;
   const chordCache = {};
-  const chordsFor = (mode) => (chordCache[mode] ??= mergeSame(recognizeChords(all, harmonySegments(src, mode), key, { stay: mode === 'beat' ? 0.3 : mode === 'half' ? 0.1 : 0.05 })));
+  const chordsFor = (mode) => (chordCache[mode] ??= mergeSame(recognizeChords(all, harmonySegments(src, mode), key, { stay: mode === 'beat' ? 0.35 : mode === 'half' ? (chroma ? 0.28 : 0.12) : 0.08, chroma, beatToSec })));
 
   let L = Math.max(1, Math.min(5, Math.round(level)));
+  const soloMelody = !!src.meta?.soloMelody || (src.tracks?.length === 1 && src.tracks[0].role === 'melody');
   // Real parts to work with and enough technique to play them: keep what the instruments
   // actually play instead of re-harmonising from chord symbols.
-  if (accMode === 'parts' || (accMode === 'auto' && !mono && !drone && L >= 4 && !keepMelody)) {
+  if (accMode === 'parts' || (accMode === 'auto' && !mono && !soloMelody && !drone && L >= 4 && !keepMelody)) {
     const tr = transpose === 'auto' ? chooseTransposition(key, LEVELS[L].maxAcc, true) : { t: transpose, fifths: null };
     const s = reduceParts(src, { level: L, melody, transpose: tr.t });
     s.fifths = tr.fifths ?? (tr.t ? s.fifths : src.fifths ?? key.fifths); s.mode = key.mode; assignFingering(s);
@@ -396,12 +448,13 @@ export function arrange(src, { level = 2, transpose = 'auto', melodyTrack = null
     const unit = src.time[1] === 8 && (src.meters ?? []).every((m) => m.time[1] === 8) ? 0.5 : 1;
     const gi = Math.max(0, grids.indexOf(spec.grid) - gridStep);
     const grid = keepMelody ? 0.0625 : grids[gi] * unit;
-    const lhPattern = patterns[Math.max(0, patterns.indexOf(spec.lh) - patIdx)];
+    const pi = Math.max(0, patterns.indexOf(spec.lh) - patIdx);
+    const lhPattern = patterns[pi];
     const chords = chordsFor(spec.harm).map((c) => ({ ...c, root: mod12(c.root + t) }));
     let rh = keepMelody ? melody.map((n) => ({ ...n, midi: n.midi + t, hand: 'R' })) : placeOctave(simplifyMelody(melody, grid, src).map((n) => ({ ...n, midi: n.midi + t })), spec.rhRange);
     const dLevel = Math.max(1, patterns.indexOf(lhPattern) + 1);
     if (lhPattern === 'full') rh = [...rh, ...(drone ? heterophony(rh) : harmonizeMelody(rh, chords, src))];
-    const lh = separateHands(rh, drone ? droneAccompaniment(src, mod12(tonicPc + t), dLevel) : accompaniment(src, chords, lhPattern));
+    const lh = separateHands(rh, drone ? droneAccompaniment(src, mod12(tonicPc + t), dLevel, maqam?.maqam) : accompaniment(src, chords, lhPattern));
     const arr = makeScore({
       title: src.title + (keepMelody ? '' : ` (level ${L})`), composer: src.composer ?? '', source: 'arranged', level: L,
       tempo: src.tempo, time: src.time, pickup: src.pickup ?? 0, fifths: newFifths, mode: key.mode,
@@ -414,12 +467,18 @@ export function arrange(src, { level = 2, transpose = 'auto', melodyTrack = null
     if (drone) fid.harmonyCoverage = null;
     log.push({ iter, grid, lhPattern, estLevel: +rating.level.toFixed(2), ...fid });
     const cand = { score: arr, rating, fid, chords, grid, lhPattern };
-    const fsum = (x) => x.melodyRecall + (x.harmonyCoverage ?? 0);
-    if (!best || (rating.level <= L + 0.6 && (best.rating.level > L + 0.6 || fsum(fid) > fsum(best.fid)))) best = cand;
-    if (rating.level <= L + 0.6 || keepMelody) break;
-    // too hard: coarsen whichever dimension contributes more
-    const f = rating.features;
-    if (f.R.nps > f.L.nps && grid < 1) gridStep++; else patIdx++;
+    const fsum = (x) => x.melodyRecall * 1.4 + (x.harmonyCoverage ?? 0);
+    const acceptable = rating.level <= L + 0.65;
+    const bestAcceptable = best && best.rating.level <= L + 0.65;
+    if (!best || (acceptable && (!bestAcceptable || fsum(fid) > fsum(best.fid))) || (!bestAcceptable && !acceptable && fid.melodyRecall >= 0.6 && rating.level < best.rating.level)) {
+      // Do not replace a recognizable melody with a coarsened one that destroys >40% of the tune
+      if (!best || fid.melodyRecall >= 0.55 || best.fid.melodyRecall < 0.55) best = cand;
+    }
+    if (acceptable || keepMelody) break;
+    // Protect the melody first: simplify the left hand before coarsening the right-hand melody grid
+    if (pi > 0) patIdx++;
+    else if (gi > 0 && L <= 2 && fid.melodyRecall >= 0.65) gridStep++;
+    else break;
   }
   best.score.meta = {
     arranged: true, key: { tonic: mod12(key.tonic + t), mode: key.mode, fifths: newFifths, original: key }, transposition: t,

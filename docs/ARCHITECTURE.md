@@ -37,28 +37,34 @@ playing itself.
 ## 2. A recording into piano music
 
 ```
-audio ─ Demucs ─┬ voice ──────── CREPE ─ pitch contour ───┐
-                ├ bass ───────── CREPE ─ pitch contour ───┤
-                ├ piano ──────── Transkun ────────────────┼─ one shared beat ─ two hands ─ fingering
-                ├ guitar, rest ─ Transkun + Basic Pitch ──┤
-                └ drums, bass ── beats ───────────────────┘
+audio ─ Demucs ─┬ voice / mono lead ── PESTO + harmonic STFT (or CREPE) ─ pitch contour ──┐
+                ├ bass ─────────────── PESTO / CREPE ─ pitch contour ─────────────────────┤
+                ├ piano ────────────── Transkun ──────────────────────────────────────────┼─ dedup & shared beat ─ two hands ─ fingering
+                ├ guitar, rest ─────── Transkun + Basic Pitch (or mono lead contour) ─────┤
+                ├ non-drum mix ─────── CQT harmonic & bass chroma (chord fusion) ─────────┤
+                └ drums, bass ──────── Beat This! (beats, downbeats, meter) ──────────────┘
 ```
 
 `companion/engine.py` does the left half, `web/js/song.js` and `web/js/arranger/` the right.
 
-**Two transcribers.** Transkun is rarely wrong but only hears struck and plucked sounds. Basic Pitch
-also hears bows and winds, and invents notes. Every Transkun note is kept. Basic Pitch fills the gaps
-if its confidence passes a bar, from 0.65 when the two rarely agree (bowed or blown music) to 0.90
-when they mostly agree (struck music).
+**Two transcribers.** Transkun is rarely wrong on struck and plucked sounds. Basic Pitch also hears
+bows and winds. Every Transkun note is kept; Basic Pitch fills the gaps using a quiet-gated onset
+detector when its confidence passes a bar tuned by stem agreement. When a recording has no separate
+vocal stem and its `other` or `guitar` stem is monophonic (e.g. solo oud, nay, or violin), it is
+tracked directly as a microtonal lead contour so quarter tones are preserved.
 
-**Voice to notes** (`pitch.js`). The tuning is estimated first, then whether the music uses 12 or 24
-steps to the octave. Neighbouring notes on one pitch are joined unless the level really dipped between
-them, so vibrato does not become repeated notes.
+**Voice to notes** (`pitch.js`). A pitch-class-balanced circular mean estimates concert tuning
+without letting a single microtonal degree pull the reference. Quarter-tone detection checks for
+tight neutral-interval clusters (with windowed *sayr* modulation support) while guarding Western
+12-TET bands against false triggers. Neighbouring notes on one pitch are joined unless the level
+really dipped between them, and phrase-opening vocal scoops are absorbed.
 
-**Two hands** (`arranger/`). Levels 1 to 3 keep the tune and write an accompaniment from the
-recognised chords. Levels 4 and 5 reduce the actual parts: at each moment, keep the most valuable
-notes two hands can reach (the tune, then the bass, then thirds and sevenths). Modal music gets a
-drone instead of invented chords. Fingering is dynamic programming over a stretch-and-crossing cost.
+**Two hands** (`arranger/`). Cross-stem bleed duplicates are merged and long vocal gaps are filled
+from instrumental skylines. Levels 1 to 3 keep the tune and write an accompaniment from chords
+recognised by fusing transcribed notes with the recording's CQT harmonic and bass chroma. Levels 4
+and 5 reduce the actual parts with voice-leading continuity (while keeping solo-voice recordings in
+accompaniment mode). Modal and 10/8 Sama'i music gets an authentic drone or *iqa'* pulse instead of
+invented Western chords. Fingering is dynamic programming over a stretch-and-crossing cost.
 
 ## 3. Maqam
 
@@ -71,9 +77,10 @@ E♭ G♭. The key signature is the one that spells most of the scale as written
 
 ## 4. What to practise
 
-`store.js` keeps a grade for each bar, hand and piece, with a date when it is next due. `session.js`
-builds the day from that: a warm-up, the weakest bars, new bars, some reading, then playing through.
-It is arithmetic, not a model.
+`store.js` keeps a grade for each bar, hand and piece (plus saved pieces and optional play-along
+backing tracks in IndexedDB, with automatic `localStorage` migration and fallback), with a date when
+each bar is next due. `session.js` builds the day from that: a warm-up, the weakest bars, new bars,
+some reading, then playing through. It is arithmetic, not a model.
 
 ## The local server
 

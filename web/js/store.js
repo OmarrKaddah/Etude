@@ -15,18 +15,90 @@ export const defaultState = () => ({
   mastery: {}, // pieceId -> {R:{m: {grade, due, interval, n}}, L:{...}, both:{...}}
   reading: { cards: {}, history: [] }, // cardId -> {box, due, seen, right, ms}
   calibration: { stop: 'piano', profiles: {} }, // stop -> {a4, B, templates:[{midi,amps}], at}
-  settings: { hint: 'auto', mode: 'wait', hands: 'both', lowKey: 21, highKey: 108, inputLatencyMs: 0, goalMinutes: 15 },
+  settings: { hint: 'auto', mode: 'wait', hands: 'both', lowKey: 21, highKey: 108, inputLatencyMs: 0, goalMinutes: 15, loop: false, backing: true },
   lastPiece: null,
 });
 
+function openIDB() {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(LS_KEY, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('pieces')) db.createObjectStore('pieces', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('audio')) db.createObjectStore('audio');
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+}
+
+function idbReq(req) {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
 class LocalBackend {
+  constructor() { this._dbp = null; }
+  db() { return (this._dbp ??= openIDB()); }
   async load() {
     try { const raw = localStorage.getItem(LS_KEY); return raw ? JSON.parse(raw) : null; } catch { return null; }
   }
   async save(state) { try { localStorage.setItem(LS_KEY, JSON.stringify(state)); return true; } catch { return false; } }
-  async loadPieces() { try { return JSON.parse(localStorage.getItem(LS_KEY + '.pieces') || '[]'); } catch { return []; } }
-  async savePiece(p) { const all = (await this.loadPieces()).filter((x) => x.id !== p.id); all.push(p); try { localStorage.setItem(LS_KEY + '.pieces', JSON.stringify(all)); } catch { /* quota */ } }
-  async deletePiece(id) { const all = (await this.loadPieces()).filter((x) => x.id !== id); try { localStorage.setItem(LS_KEY + '.pieces', JSON.stringify(all)); } catch { /* ignore */ } }
+  async loadPieces() {
+    let ls = [];
+    try { ls = JSON.parse(localStorage.getItem(LS_KEY + '.pieces') || '[]'); } catch { ls = []; }
+    const db = await this.db();
+    if (!db) return ls;
+    try {
+      const all = await idbReq(db.transaction('pieces', 'readonly').objectStore('pieces').getAll());
+      if (ls.length) {
+        const ids = new Set(all.map((x) => x.id));
+        const tx = db.transaction('pieces', 'readwrite');
+        const st = tx.objectStore('pieces');
+        for (const p of ls) if (!ids.has(p.id)) { st.put(p); all.push(p); }
+        try { localStorage.removeItem(LS_KEY + '.pieces'); } catch { /* ignore */ }
+      }
+      return all;
+    } catch { return ls; }
+  }
+  async savePiece(p) {
+    const db = await this.db();
+    if (db) {
+      try { await idbReq(db.transaction('pieces', 'readwrite').objectStore('pieces').put(p)); return; } catch { /* fallback below */ }
+    }
+    const all = (await this.loadPieces()).filter((x) => x.id !== p.id); all.push(p);
+    try { localStorage.setItem(LS_KEY + '.pieces', JSON.stringify(all)); } catch { /* quota */ }
+  }
+  async deletePiece(id) {
+    const db = await this.db();
+    if (db) {
+      try {
+        await idbReq(db.transaction('pieces', 'readwrite').objectStore('pieces').delete(id));
+        await idbReq(db.transaction('audio', 'readwrite').objectStore('audio').delete(id));
+      } catch { /* ignore */ }
+    }
+    try {
+      const raw = localStorage.getItem(LS_KEY + '.pieces');
+      if (raw) localStorage.setItem(LS_KEY + '.pieces', JSON.stringify(JSON.parse(raw).filter((x) => x.id !== id)));
+    } catch { /* ignore */ }
+  }
+  async saveAudio(id, blob) {
+    const db = await this.db(); if (!db || !blob) return false;
+    try { await idbReq(db.transaction('audio', 'readwrite').objectStore('audio').put(blob, id)); return true; } catch { return false; }
+  }
+  async loadAudio(id) {
+    const db = await this.db(); if (!db || !id) return null;
+    try { return (await idbReq(db.transaction('audio', 'readonly').objectStore('audio').get(id))) ?? null; } catch { return null; }
+  }
+  async deleteAudio(id) {
+    const db = await this.db(); if (!db || !id) return;
+    try { await idbReq(db.transaction('audio', 'readwrite').objectStore('audio').delete(id)); } catch { /* ignore */ }
+  }
   get kind() { return 'this browser'; }
 }
 
@@ -48,7 +120,7 @@ class ClaudeBackend {
 }
 
 export class Store {
-  constructor() { this.backend = new LocalBackend(); this.state = defaultState(); this.pieces = []; this._t = null; this.onchange = null; }
+  constructor() { this.local = new LocalBackend(); this.backend = this.local; this.state = defaultState(); this.pieces = []; this._t = null; this.onchange = null; }
 
   async init() {
     const local = await this.backend.load();
@@ -84,10 +156,13 @@ export class Store {
 
   save() {
     clearTimeout(this._t);
-    this._t = setTimeout(() => { this.backend.save(this.state).catch((e) => console.warn(e)); new LocalBackend().save(this.state); }, 400);
+    this._t = setTimeout(() => { this.backend.save(this.state).catch((e) => console.warn(e)); this.local.save(this.state); }, 400);
   }
   async savePiece(p) { this.pieces = [...this.pieces.filter((x) => x.id !== p.id), p]; await this.backend.savePiece(p).catch((e) => console.warn(e)); }
-  async deletePiece(id) { this.pieces = this.pieces.filter((x) => x.id !== id); await this.backend.deletePiece(id).catch(() => {}); }
+  async deletePiece(id) { this.pieces = this.pieces.filter((x) => x.id !== id); await this.backend.deletePiece(id).catch(() => {}); await this.local.deleteAudio(id).catch(() => {}); }
+  async saveAudio(id, blob) { return this.local.saveAudio(id, blob); }
+  async loadAudio(id) { return this.local.loadAudio(id); }
+  async deleteAudio(id) { return this.local.deleteAudio(id); }
 
   // -------------------------------------------------- sessions, streaks, minutes
   logSession(s) {

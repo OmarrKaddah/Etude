@@ -32,7 +32,8 @@ def device():
 def status():
     s = dict(piano='transkun' if has('transkun') else None,
              separation='demucs' if has('demucs_infer') or has('demucs') else 'htdemucs-onnx' if (MODELS / 'htdemucs.onnx').exists() and has('onnxruntime') and has('torch') else None,
-             pitch='crepe' if has('torchcrepe') else None, notes='basic-pitch' if _bp_path() and has('onnxruntime') else None,
+             pitch='pesto' if has('pesto') else 'crepe' if has('torchcrepe') else None,
+             notes='basic-pitch' if _bp_path() and has('onnxruntime') else None,
              beats='beat-this' if has('beat_this') else 'librosa' if has('librosa') else None, gpu=None)
     if has('torch'):
         try:
@@ -109,7 +110,10 @@ def piano_notes(x, sr=SR):
         if not hasattr(torch.jit, 'script'): torch.jit.script = lambda f=None, *a, **k: f if f else (lambda g: g)  # newer PyTorch dropped it; plain Python gives the same result
         import transkun, moduleconf
         d = Path(transkun.__file__).parent / 'pretrained'; cm = moduleconf.parseFromFile(str(d / '2.0.conf')); net = cm['Model'].module.TransKun(conf=cm['Model'].config)
-        ck = torch.load(str(d / '2.0.pt'), map_location='cpu', weights_only=False); net.load_state_dict(ck.get('best_state_dict', ck.get('state_dict')), strict=False); _cache['tk'] = net.to(device()).eval()
+        ck = torch.load(str(d / '2.0.pt'), map_location='cpu', weights_only=False); net.load_state_dict(ck.get('best_state_dict', ck.get('state_dict')), strict=False)
+        for mod in net.modules():
+            if hasattr(mod, 'useGradientCheckpoint'): mod.useGradientCheckpoint = False
+        _cache['tk'] = net.to(device()).eval()
     net = _cache['tk']; y = x if x.ndim == 2 else np.stack([x, x])
     if sr != net.fs:
         import soxr; y = soxr.resample(y.T, sr, net.fs).T
@@ -124,29 +128,37 @@ def _bp_path():
     return p if p and p.exists() else None
 
 
-def poly_notes(x, sr=SR, onset=.5, frame=.3, min_len=.09, fmin=36, fmax=96):
+def poly_notes(x, sr=SR, onset=.48, frame=.34, min_len=.075, fmin=24, fmax=104, energy_gap=6):
     """Basic Pitch (Bittner et al., 2022): any pitched instrument, many notes at once."""
     import onnxruntime as ort, soxr
     if 'bp' not in _cache: _cache['bp'] = ort.InferenceSession(str(_bp_path()), providers=['CPUExecutionProvider'])
     net = _cache['bp']; FS, FH = 22050, 256; W, OV = FS * 2 - FH, 30 * FH
-    y = (x.mean(0) if x.ndim == 2 else x).astype(np.float32); y = soxr.resample(y, sr, FS); n = len(y); y = np.concatenate([np.zeros(OV // 2, np.float32), y]); hop = W - OV; Os, Fs, Ts = [], [], []
+    y = (x.mean(0) if x.ndim == 2 else x).astype(np.float32); y = soxr.resample(y, sr, FS); y = np.concatenate([np.zeros(OV // 2, np.float32), y]); hop = W - OV; Os, Fs, Cs, Ts = [], [], [], []
     outs = [o.name for o in net.get_outputs()]
     for i in range(0, len(y), hop):
         w = y[i:i + W]; w = np.pad(w, (0, W - len(w))); r = dict(zip(outs, net.run(None, {net.get_inputs()[0].name: w[None, :, None]})))
-        k = 15; nt, on = (r[next(o for o in outs if o.endswith(e))][0] for e in (':1', ':2'))  # :0 is the pitch contour
-        Fs.append(nt[k:-k]); Os.append(on[k:-k]); Ts.append((i + np.arange(len(nt) - 2 * k) * FH) / FS)
+        k = 15; ct, nt, on = (r[next(o for o in outs if o.endswith(e))][0] for e in (':0', ':1', ':2'))
+        Cs.append(ct[k:-k]); Fs.append(nt[k:-k]); Os.append(on[k:-k]); Ts.append((i + np.arange(len(nt) - 2 * k) * FH) / FS)
     # a window yields 0.7 frames more than its hop, so every frame carries its own time (counting frames drifts 8.5 ms a window)
-    F, O, at = np.concatenate(Fs), np.concatenate(Os), np.concatenate(Ts); fps = FS / FH; T = len(F)
-    # onsets the network missed show up as sudden rises in the frame activation
-    d = np.min([np.concatenate([np.zeros((k, 88)), F[k:] - F[:-k]]) for k in (1, 2)], 0); d[d < 0] = 0; d[:2] = 0; d = d * O.max() / (d.max() + 1e-9); O2 = np.maximum(O, d); out = []; E = F.copy()
+    C, F, O, at = np.concatenate(Cs), np.concatenate(Fs), np.concatenate(Os), np.concatenate(Ts); fps = FS / FH; T = len(F)
+    # soft attacks missed by the onset head show up as rises from previously quiet frames (no global O.max distortion)
+    d1 = np.concatenate([np.zeros((1, 88)), F[1:] - F[:-1]])
+    d2 = np.concatenate([np.zeros((2, 88)), F[2:] - F[:-2]])
+    prev_quiet = np.concatenate([np.ones((3, 88)), F[:-3] < frame * 0.85])
+    d = np.where(prev_quiet, np.maximum(0.0, np.minimum(d1, d2)), 0.0)
+    O2 = np.maximum(O, d * 0.85); out = []; E = F.copy()
     pk = np.zeros_like(O2, bool); pk[1:-1] = (O2[1:-1] > O2[:-2]) & (O2[1:-1] >= O2[2:]) & (O2[1:-1] >= onset)
     for t, p in sorted(zip(*np.nonzero(pk)), reverse=True):
         if not fmin <= p + 21 <= fmax: continue
+        if F[t:min(T, t + 4), p].max() < frame: continue
         i, quiet = t + 1, 0
-        while i < T - 1 and quiet < 11: quiet = quiet + 1 if E[i, p] < frame else 0; i += 1
+        while i < T - 1 and quiet < energy_gap: quiet = quiet + 1 if E[i, p] < frame else 0; i += 1
         i -= quiet
         if (i - t) / fps < min_len: continue
-        amp = float(F[t:i, p].mean()); E[t:i, max(0, p - 1):p + 2] = 0; out.append(dict(midi=int(p + 21), start=float(at[t]), dur=float(at[i] - at[t]), vel=int(np.clip(amp * 127, 20, 127)), p=round(float(O2[t, p]), 3)))
+        amp = float(F[t:i, p].mean())
+        if amp < frame * 0.9: continue
+        E[t:i, p] = 0  # preserve valid semitone voicings and counterpoint on neighbouring pitches
+        out.append(dict(midi=int(p + 21), start=float(at[t]), dur=float(at[i] - at[t]), vel=int(np.clip(amp * 127, 20, 127)), p=round(float(O2[t, p]), 3)))
     return sorted(out, key=lambda v: v['start'])
 
 
@@ -154,21 +166,109 @@ def mixed_notes(x, sr=SR):
     """Any instruments. Transkun is almost never wrong but only hears struck and plucked strings;
     Basic Pitch hears bows and winds too but adds notes. Where the two mostly agree the sound is
     struck and Transkun decides; the less they agree, the more Basic Pitch may fill in."""
-    if not status()['piano']: return poly_notes(x, sr, onset=.65, frame=.28)
+    if not status()['piano']: return poly_notes(x, sr, onset=.50, frame=.35)
     if not status()['notes']: return piano_notes(x, sr)
-    sure, wide = piano_notes(x, sr), poly_notes(x, sr, onset=.65, frame=.28); near = lambda a: any(b['midi'] == a['midi'] and abs(b['start'] - a['start']) < .12 for b in sure)
-    alone = [v for v in wide if not near(v)]; agree = 1 - len(alone) / len(wide) if wide else 1; bar = .65 + .25 * min(1, max(0, (agree - .35) / .15))
+    sure, wide = piano_notes(x, sr), poly_notes(x, sr, onset=.50, frame=.35); near = lambda a: any(b['midi'] == a['midi'] and abs(b['start'] - a['start']) < .12 for b in sure)
+    alone = [v for v in wide if not near(v)]; agree = 1 - len(alone) / len(wide) if wide else 1
+    # Keep Basic Pitch bowed/wind notes down to 0.50 when agreement with piano model is low; stricter for struck instruments
+    bar = .50 + .28 * min(1, max(0, (agree - .45) / .20))
     return sorted(sure + [v for v in alone if v['p'] >= bar], key=lambda v: v['start'])
 
 
+def _refine_f0_harmonic(y, sr, f_coarse, conf, hop_s=0.01, win_s=0.046):
+    """Sub-cent parabolic harmonic STFT refinement within ±45 cents of neural coarse f0.
+    Eliminates PESTO's 33.3-cent bin quantization while keeping neural octave robustness."""
+    n = len(f_coarse)
+    W = int(round(sr * win_s))
+    N = 1 << int(np.ceil(np.log2(W * 4)))
+    win = np.hanning(W).astype(np.float32)
+    hop = int(round(sr * hop_s))
+    out = f_coarse.copy()
+    grid = 2.0 ** (np.linspace(-45.0, 45.0, 46) / 1200.0)
+    for i in range(n):
+        if conf[i] < 0.25 or f_coarse[i] <= 30.0: continue
+        c = i * hop; a = c - W // 2; b = a + W
+        seg = np.zeros(W, np.float32)
+        sa, sb = max(0, a), min(len(y), b)
+        if sb <= sa: continue
+        seg[sa - a:sb - a] = y[sa:sb]
+        spec = np.abs(np.fft.rfft(seg * win, N))
+        f0 = f_coarse[i]; cand = f0 * grid; scores = np.zeros_like(cand); max_bin = len(spec) - 2
+        for h in range(1, 6):
+            bins = cand * h * N / sr
+            valid = bins < max_bin
+            bi = np.clip(bins.astype(int), 0, max_bin); fr = bins - bi
+            mag = (1.0 - fr) * spec[bi] + fr * spec[bi + 1]
+            scores += np.where(valid, mag / (h ** 0.5), 0.0)
+        k = int(np.argmax(scores))
+        if 0 < k < len(cand) - 1:
+            a0, b0, c0 = scores[k - 1], scores[k], scores[k + 1]
+            d = a0 - 2.0 * b0 + c0
+            off = float(np.clip(0.5 * (a0 - c0) / d, -0.5, 0.5)) if abs(d) > 1e-9 else 0.0
+            cents = -45.0 + (k + off) * 2.0
+        else:
+            cents = -45.0 + k * 2.0
+        out[i] = f0 * (2.0 ** (cents / 1200.0))
+    return out
+
+
 def contour(x, sr=SR, fmin=60., fmax=1200.):
-    """CREPE (Kim et al., 2018) pitch contour every 10 ms: [[t, hz, confidence, loudness], ...]"""
-    import torch, torchcrepe, soxr
-    y = soxr.resample((x.mean(0) if x.ndim == 2 else x).astype(np.float32), sr, 16000); full = device() != 'cpu'
-    f, c = torchcrepe.predict(torch.from_numpy(y)[None], 16000, 160, fmin, fmax, 'full' if full else 'tiny', batch_size=1024, device=device(), return_periodicity=True, decoder=torchcrepe.decode.weighted_argmax if not full else torchcrepe.decode.viterbi)
-    c = torchcrepe.filter.median(c, 3)[0].cpu().numpy(); f = f[0].cpu().numpy(); n = min(len(f), len(y) // 160)
-    a = np.sqrt(np.convolve(y ** 2, np.ones(400) / 400, 'same')[::160][:n] + 1e-12); quiet = a < max(a.max() * .02, 1e-4)
+    """High-resolution pitch contour every 10 ms: [[t, hz, confidence, loudness], ...].
+    Prefers PESTO + sub-cent harmonic STFT refinement (fast on CPU, <1 cent accuracy on quarter tones),
+    falling back to CREPE when PESTO is unavailable."""
+    import torch, soxr
+    mono = (x.mean(0) if x.ndim == 2 else x).astype(np.float32)
+    y16 = soxr.resample(mono, sr, 16000)
+    if has('pesto') and not _cache.get('pesto_broken'):
+        try:
+            import pesto
+            ts, pf, pc, _ = pesto.predict(torch.from_numpy(mono), sr, step_size=10.0, reduction='alwa', convert_to_freq=True)
+            f = pf.cpu().numpy().astype(np.float64); c = pc.cpu().numpy().astype(np.float64)
+            # Suppress frequencies outside requested register (e.g. bass)
+            oob = (f < fmin * 0.9) | (f > fmax * 1.1)
+            c[oob] = 0.0
+            # Light 3-frame median filter on confidence to remove isolated spikes
+            if len(c) >= 3:
+                c = np.median(np.stack([np.r_[c[0], c[:-1]], c, np.r_[c[1:], c[-1]]]), axis=0)
+            f = _refine_f0_harmonic(y16, 16000, f, c, hop_s=0.01, win_s=0.046 if fmin >= 50 else 0.08)
+            n = min(len(f), len(y16) // 160)
+            a = np.sqrt(np.convolve(y16 ** 2, np.ones(400) / 400, 'same')[::160][:n] + 1e-12)
+            quiet = a < max(float(a.max()) * .02, 1e-4)
+            return [[round(i * .01, 3), round(float(f[i]), 2), 0. if quiet[i] else round(float(c[i]), 3), round(float(a[i]), 5)] for i in range(n)]
+        except Exception as e:
+            _cache['pesto_broken'] = str(e); print('[etude] PESTO unavailable, falling back to CREPE:', str(e)[:160], file=sys.stderr)
+    import torchcrepe
+    full = device() != 'cpu'
+    f, c = torchcrepe.predict(torch.from_numpy(y16)[None], 16000, 160, fmin, fmax, 'full' if full else 'tiny', batch_size=1024, device=device(), return_periodicity=True, decoder=torchcrepe.decode.viterbi)
+    c = torchcrepe.filter.median(c, 3)[0].cpu().numpy(); f = f[0].cpu().numpy(); n = min(len(f), len(y16) // 160)
+    a = np.sqrt(np.convolve(y16 ** 2, np.ones(400) / 400, 'same')[::160][:n] + 1e-12); quiet = a < max(float(a.max()) * .02, 1e-4)
     return [[round(i * .01, 3), round(float(f[i]), 2), 0. if quiet[i] else round(float(c[i]), 3), round(float(a[i]), 5)] for i in range(n)]
+
+
+def harmonic_chroma(stems, x, sr=SR):
+    """Compact 0.25s CQT pitch-class chroma from harmonic stems (excluding drums & vocals) + bass register."""
+    if not has('librosa'): return None
+    try:
+        import librosa, soxr
+        if stems:
+            h_parts = [v for k, v in stems.items() if k not in ('drums', 'vocals')]
+            harm = sum(h_parts) if h_parts else x
+            bass_src = stems.get('bass', harm)
+        else:
+            harm = x; bass_src = x
+        hm = (harm.mean(0) if harm.ndim == 2 else harm).astype(np.float32)
+        if rms(hm) < 1e-5: return None
+        y22 = soxr.resample(hm, sr, 22050)
+        hop = 5512  # ~0.25s
+        C = librosa.feature.chroma_cqt(y=y22, sr=22050, hop_length=hop, fmin=librosa.note_to_hz('C2'), n_octaves=5, bins_per_octave=36)
+        C = C / (C.sum(axis=0, keepdims=True) + 1e-8)
+        bm = (bass_src.mean(0) if bass_src.ndim == 2 else bass_src).astype(np.float32)
+        b22 = soxr.resample(bm, sr, 22050)
+        B = librosa.feature.chroma_cqt(y=b22, sr=22050, hop_length=hop, fmin=librosa.note_to_hz('C1'), n_octaves=2, bins_per_octave=36)
+        B = B / (B.sum(axis=0, keepdims=True) + 1e-8)
+        return dict(hop=round(hop / 22050.0, 5), hpcp=np.round(C.T, 3).tolist(), bass=np.round(B.T, 3).tolist())
+    except Exception:
+        return None
 
 
 def beats(x, sr=SR):
@@ -188,34 +288,76 @@ def beats(x, sr=SR):
 def rms(x): return float(np.sqrt((x ** 2).mean()) + 1e-9)
 
 
+def peak_rms(x, sr=SR):
+    """90th-percentile 1-second RMS so instruments entering only in an intro or solo are not dropped."""
+    y = x.mean(0) if x.ndim == 2 else x
+    w = sr; hop = w // 2; n = (len(y) - w) // hop + 1
+    if n < 2: return rms(y)
+    vals = [float(np.sqrt((y[i * hop:i * hop + w] ** 2).mean())) for i in range(n)]
+    return float(np.percentile(vals, 90) + 1e-9)
+
+
+def _mean_polyphony(notes, dur):
+    if not notes or dur <= 0: return 0.0
+    ts = np.arange(0.0, dur, 0.05)
+    starts = np.array([n['start'] for n in notes]); ends = np.array([n['start'] + n['dur'] for n in notes])
+    cnts = ((starts[:, None] <= ts[None, :]) & (ends[:, None] > ts[None, :])).sum(axis=0)
+    act = cnts[cnts > 0]
+    return float(act.mean()) if len(act) else 0.0
+
+
 def analyse(data: bytes, kind='auto', progress=lambda p, m: None):
     """kind: auto | piano | mix | solo. Returns (result dict, stems)."""
     if np is None: raise RuntimeError('The local models are not installed. Run the start script without --lite.')
     progress(.02, 'Decoding'); x = decode(data)
     if x.shape[1] < SR // 2: raise ValueError('That recording is too short.')
-    x = x[:, :SR * 60 * 12]; st = status(); tracks, stems = [], {}; dur = x.shape[1] / SR; note = lambda name, role, notes: notes and tracks.append(dict(name=name, role=role, notes=notes))
+    x = x[:, :SR * 60 * 45]; st = status(); tracks, stems = [], {}; dur = x.shape[1] / SR; note = lambda name, role, notes: notes and tracks.append(dict(name=name, role=role, notes=notes))
     if kind == 'solo' and st['pitch']:
         progress(.2, 'Following the melody'); return dict(duration=dur, kind='solo', tracks=[dict(name='Melody', role='melody', contour=contour(x))], beats=beats(x)[0], downbeats=[], engine=st), {}
     if kind != 'piano' and st['separation']:
         progress(.05, 'Separating the instruments'); stems = separate(x, lambda p: progress(.05 + .5 * p, 'Separating the instruments'))
         level = {k: rms(v) for k, v in stems.items()}; top = max(level.values())
+        peak = {k: peak_rms(v) for k, v in stems.items()}; top_pk = max(peak.values())
         rest = sum(level[k] ** 2 for k in level if k not in ('piano', 'other')); keys = sum(level.get(k, 0) ** 2 for k in ('piano', 'other'))
         # separation leaves scars; a recording that is only piano is better read whole
         if kind == 'auto' and level.get('piano', 0) == top and rest + level.get('other', 0) ** 2 < .03 * keys: kind = 'piano'
     if kind == 'piano':
         progress(.6, 'Transcribing the piano'); notes = piano_notes(x) if st['piano'] else poly_notes(x); note('Piano', 'piano', notes); stems = {}
     elif stems:
-        loud = lambda k, r=.06: k in stems and level[k] > r * top
-        if loud('vocals', .1) and st['pitch']: progress(.6, 'Following the voice'); tracks.append(dict(name='Voice', role='melody', contour=contour(stems['vocals'])))
+        loud = lambda k, r=.06: k in stems and (level[k] > r * top or peak[k] > r * 1.15 * top_pk)
+        has_voice = loud('vocals', .09) and st['pitch']
+        if has_voice: progress(.6, 'Following the voice'); tracks.append(dict(name='Voice', role='melody', contour=contour(stems['vocals'])))
         if loud('bass') and (st['pitch'] or st['notes']): progress(.7, 'Following the bass'); tracks.append(dict(name='Bass', role='bass', contour=contour(stems['bass'], fmin=32., fmax=420.))) if st['pitch'] else note('Bass', 'bass', poly_notes(stems['bass'], fmin=24, fmax=60))
         if loud('piano') and st['piano']: progress(.78, 'Transcribing the piano'); note('Piano', 'piano', piano_notes(stems['piano']))
+        # Check guitar and other; when no vocals were isolated and 'other' (oud/violin/nay/takht) is
+        # predominantly monophonic, follow its sub-cent pitch contour so quarter tones are preserved!
+        stem_notes = {}
         for k, nm in (('guitar', 'Guitar'), ('other', 'Strings, winds and others')):
-            if loud(k) and (st['notes'] or st['piano']): progress(.86, f'Transcribing {nm.lower()}'); note(nm, 'harmony', mixed_notes(x if level[k] ** 2 > .93 * sum(v * v for v in level.values()) else stems[k]))  # alone, it is better read before separation
+            if loud(k) and (st['notes'] or st['piano']):
+                progress(.86, f'Transcribing {nm.lower()}')
+                src_audio = x if level[k] ** 2 > .93 * sum(v * v for v in level.values()) else stems[k]
+                stem_notes[k] = (nm, src_audio, mixed_notes(src_audio))
+        if not has_voice and st['pitch'] and 'other' in stem_notes:
+            _, oth_audio, oth_notes = stem_notes['other']
+            if _mean_polyphony(oth_notes, dur) <= 1.38:
+                progress(.90, 'Following the lead melody')
+                # If guitar also carries a monophonic plucked lead (e.g. oud alongside violin/voice), combine cleanly
+                lead_audio = oth_audio
+                drop_guitar = False
+                if 'guitar' in stem_notes and _mean_polyphony(stem_notes['guitar'][2], dur) <= 1.55:
+                    lead_audio = oth_audio + stem_notes['guitar'][1]
+                    drop_guitar = True
+                tracks.append(dict(name='Lead', role='melody', contour=contour(lead_audio)))
+                if drop_guitar: stem_notes.pop('guitar', None)
+                stem_notes.pop('other', None)
+        for k, (nm, _, ns) in stem_notes.items():
+            note(nm, 'harmony', ns)
     elif st['notes'] or st['piano']: progress(.5, 'Transcribing everything together'); note('Everything', 'mix', mixed_notes(x))
     else: raise RuntimeError('No transcription model is installed. See companion/README.md')
     if not tracks: raise ValueError('No clear notes were found in that recording.')
     progress(.94, 'Finding the beat'); b, d = beats(stems['drums'] + stems.get('bass', 0) if stems and level['drums'] > .1 * top else x)
-    return dict(duration=dur, kind=kind, tracks=tracks, beats=b, downbeats=d, engine=st, stems=sorted(k for k in stems if level[k] > .04 * top)), stems
+    ch = harmonic_chroma(stems, x) if kind != 'solo' else None
+    return dict(duration=dur, kind=kind, tracks=tracks, beats=b, downbeats=d, chroma=ch, engine=st, stems=sorted(k for k in stems if level[k] > .04 * top or peak[k] > .06 * top_pk)), stems
 
 
 def isolate(stems, which='piano'):

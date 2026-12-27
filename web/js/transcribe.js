@@ -33,7 +33,15 @@ export async function transcribeFile(file, { onProgress = () => {}, onsetThresh 
   const events = bp.outputToNotesPoly(frames, onsets, onsetThresh, frameThresh, minNoteLen);
   const timed = bp.noteFramesToTime(bp.addPitchBendsToNoteEvents(contours, events));
   const notes = timed
-    .map((n) => ({ midi: n.pitchMidi, start: n.startTimeSeconds, dur: n.durationSeconds, vel: Math.max(20, Math.min(127, Math.round(n.amplitude * 127))) }))
+    .map((n) => {
+      let midi = n.pitchMidi, cents = 0;
+      if (n.pitchBends?.length >= 4) {
+        const core = n.pitchBends.slice(Math.floor(n.pitchBends.length * 0.2), Math.ceil(n.pitchBends.length * 0.8));
+        const med = [...core].sort((a, b) => a - b)[core.length >> 1] * (100 / 3); // Basic Pitch bends are in 1/3 semitone bins
+        if (Math.abs(med) >= 35 && Math.abs(med) <= 65) cents = med < 0 ? -50 : 50;
+      }
+      return { midi, ...(cents ? { cents } : {}), start: n.startTimeSeconds, dur: n.durationSeconds, vel: Math.max(20, Math.min(127, Math.round(n.amplitude * 127))) };
+    })
     .filter((n) => n.midi >= 21 && n.midi <= 108)
     .sort((a, b) => a.start - b.start);
   onProgress(1, 'Done');

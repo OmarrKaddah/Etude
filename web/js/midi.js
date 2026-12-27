@@ -105,10 +105,27 @@ export function writeMidi(score) {
   ]);
   hands.forEach((h, i) => {
     const evs = [];
-    for (const n of score.notes.filter((x) => x.hand === h)) {
-      const on = Math.round(n.start * ppq), off = Math.round((n.start + n.dur) * ppq);
-      evs.push({ tick: on, order: 1, data: [0x90 | i, n.midi, n.vel ?? 80] });
-      evs.push({ tick: off, order: 0, data: [0x80 | i, n.midi, 0] });
+    const list = score.notes.filter((x) => (x.hand ?? 'R') === h);
+    const hasMicro = list.some((n) => Math.abs(n.cents ?? 0) >= 25);
+    const chStd = i, chMicro = i + 2; // separate channel so a bent note never detunes a simultaneous natural note
+    if (hasMicro) {
+      // RPN 0 (pitch bend sensitivity) = ±2 semitones on chMicro
+      evs.push(
+        { tick: 0, order: -4, data: [0xb0 | chMicro, 101, 0] },
+        { tick: 0, order: -3, data: [0xb0 | chMicro, 100, 0] },
+        { tick: 0, order: -2, data: [0xb0 | chMicro, 6, 2] },
+        { tick: 0, order: -1, data: [0xb0 | chMicro, 38, 0] },
+      );
+    }
+    for (const n of list) {
+      const c = n.cents ?? 0, micro = Math.abs(c) >= 25, ch = micro ? chMicro : chStd;
+      const on = Math.round(n.start * ppq), off = Math.max(on + 1, Math.round((n.start + n.dur) * ppq));
+      if (micro) {
+        const val = Math.max(0, Math.min(16383, Math.round(8192 + (c / 200) * 8192)));
+        evs.push({ tick: on, order: 0.5, data: [0xe0 | ch, val & 0x7f, (val >> 7) & 0x7f] });
+      }
+      evs.push({ tick: on, order: 1, data: [0x90 | ch, n.midi, n.vel ?? 80] });
+      evs.push({ tick: off, order: 0, data: [0x80 | ch, n.midi, 0] });
     }
     track(evs);
   });

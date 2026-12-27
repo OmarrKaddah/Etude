@@ -1,0 +1,358 @@
+{
+  "dev_baseline": {
+    "label": "dev_baseline",
+    "composite": 0.5439,
+    "overall": {
+      "tag": "baseline",
+      "tracks": 14,
+      "rawF1": 0.5430067516014845,
+      "rawMel": 0.6314814633193906,
+      "rhMel2": 0.39978716988725516,
+      "harm4": 0.5663259843048029,
+      "chordAcc": 0.7390208178518733,
+      "beatF1": 0.922908103794125,
+      "bpmOk": 0.6363636363636364,
+      "qtF1": 0,
+      "maqamOk": 0.3333333333333333,
+      "playableRate": 1,
+      "xmlOkRate": 1,
+      "composite": 0.5439160662575967
+    },
+    "byCat": {
+      "orchestra": {
+        "n": 3,
+        "rawF1": 0.4782875968438056,
+        "rawMel": null,
+        "rhMel2": null,
+        "harm4": 0.49085651397675556,
+        "chordAcc": null,
+        "beatF1": 0.9371754932502596,
+        "bpmOk": 0.3333333333333333,
+        "qtF1": null,
+        "maqamOk": null
+      },
+      "genre": {
+        "n": 1,
+        "rawF1": 0.4121935056328695,
+        "rawMel": 0.6153846153846154,
+        "rhMel2": 0.34615384615384615,
+        "harm4": 0.052849420088902144,
+        "chordAcc": null,
+        "beatF1": 0.9268292682926829,
+        "bpmOk": 1,
+        "qtF1": null,
+        "maqamOk": null
+      },
+      "piano": {
+        "n": 1,
+        "rawF1": 0.9981981981981982,
+        "rawMel": null,
+        "rhMel2": null,
+        "harm4": 0.8927142948851235,
+        "chordAcc": null,
+        "beatF1": 0.6101694915254238,
+        "bpmOk": 0,
+        "qtF1": null,
+        "maqamOk": null
+      },
+      "pop": {
+        "n": 3,
+        "rawF1": 0.3091149748036968,
+        "rawMel": 0.5953348819202477,
+        "rhMel2": 0.3689185701380823,
+        "harm4": 0.45986036577250794,
+        "chordAcc": 0.7390208178518733,
+        "beatF1": 0.998158379373849,
+        "bpmOk": 1,
+        "qtF1": null,
+        "maqamOk": null
+      },
+      "arabic": {
+        "n": 3,
+        "rawF1": 0.6819439757687041,
+        "rawMel": 0.7526944320047768,
+        "rhMel2": 0.5532318256456187,
+        "harm4": 0.7953311616173143,
+        "chordAcc": null,
+        "beatF1": 0.9363295880149813,
+        "bpmOk": 0.6666666666666666,
+        "qtF1": 0,
+        "maqamOk": 0.3333333333333333
+      },
+      "vocal": {
+        "n": 3,
+        "rawF1": 0.5945543921136988,
+        "rawMel": 0.5517806920114058,
+        "rhMel2": 0.2950888884558675,
+        "harm4": 0.5816186470644938,
+        "chordAcc": null,
+        "beatF1": null,
+        "bpmOk": null,
+        "qtF1": null,
+        "maqamOk": null
+      }
+    },
+    "n": 14
+  },
+  "dev_upgraded": {
+    "label": "dev_upgraded",
+    "composite": 0.7546,
+    "overall": {
+      "tag": "iter3",
+      "tracks": 14,
+      "rawF1": 0.5714757440711596,
+      "rawMel": 0.7635340262227105,
+      "rhMel2": 0.6533673392041102,
+      "harm4": 0.598045449581176,
+      "chordAcc": 0.7316494889772005,
+      "beatF1": 0.922908103794125,
+      "bpmOk": 0.9090909090909091,
+      "qtF1": 0.8958333333333334,
+      "maqamOk": 1,
+      "playableRate": 1,
+      "xmlOkRate": 1,
+      "composite": 0.7546243382931447
+    },
+    "byCat": {
+      "orchestra": {
+        "n": 3,
+        "rawF1": 0.49052297990059507,
+        "rawMel": null,
+        "rhMel2": null,
+        "harm4": 0.5382133630232533,
+        "chordAcc": null,
+        "beatF1": 0.9371754932502596,
+        "bpmOk": 1,
+        "qtF1": null,
+        "maqamOk": null
+      },
+      "genre": {
+        "n": 1,
+        "rawF1": 0.31929046563192903,
+        "rawMel": 0.9230769230769231,
+        "rhMel2": 0.6923076923076923,
+        "harm4": 0.5103949900619474,
+        "chordAcc": null,
+        "beatF1": 0.9268292682926829,
+        "bpmOk": 1,
+        "qtF1": null,
+        "maqamOk": null
+      },
+      "piano": {
+        "n": 1,
+        "rawF1": 0.9981981981981982,
+        "rawMel": null,
+        "rhMel2": null,
+        "harm4": 0.8941754825404009,
+        "chordAcc": null,
+        "beatF1": 0.6101694915254238,
+        "bpmOk": 0,
+        "qtF1": null,
+        "maqamOk": null
+      },
+      "pop": {
+        "n": 3,
+        "rawF1": 0.3117936895498785,
+        "rawMel": 0.6376629242482901,
+        "rhMel2": 0.4726738934056007,
+        "harm4": 0.5592348915985283,
+        "chordAcc": 0.7316494889772005,
+        "beatF1": 0.998158379373849,
+        "bpmOk": 1,
+        "qtF1": null,
+        "maqamOk": null
+      },
+      "arabic": {
+        "n": 3,
+        "rawF1": 0.8023181044937693,
+        "rawMel": 0.9760710553814002,
+        "rhMel2": 0.9363188535602328,
+        "harm4": 0.6747346898549674,
+        "chordAcc": null,
+        "beatF1": 0.9363295880149813,
+        "bpmOk": 1,
+        "qtF1": 0.8958333333333334,
+        "maqamOk": 1
+      },
+      "vocal": {
+        "n": 3,
+        "rawF1": 0.6230891437777927,
+        "rawMel": 0.6236871334203706,
+        "rhMel2": 0.5381291529453028,
+        "harm4": 0.5505056627012896,
+        "chordAcc": null,
+        "beatF1": null,
+        "bpmOk": null,
+        "qtF1": null,
+        "maqamOk": null
+      }
+    },
+    "n": 14
+  },
+  "test_baseline": {
+    "label": "test_baseline",
+    "composite": 0.5057,
+    "overall": {
+      "tag": "baseline_test",
+      "tracks": 10,
+      "rawF1": 0.4676801707900459,
+      "rawMel": 0.6654397385489822,
+      "rhMel2": 0.4567576455687429,
+      "harm4": 0.5269816707244055,
+      "chordAcc": 0.6872546365236225,
+      "beatF1": 0.7764552099861294,
+      "bpmOk": 0.625,
+      "qtF1": 0,
+      "maqamOk": 0.5,
+      "playableRate": 1,
+      "xmlOkRate": 1,
+      "composite": 0.5057327619418495
+    },
+    "byCat": {
+      "orchestra": {
+        "n": 2,
+        "rawF1": 0.27714428953908843,
+        "rawMel": null,
+        "rhMel2": null,
+        "harm4": 0.5531126511221518,
+        "chordAcc": null,
+        "beatF1": 0.5337301587301587,
+        "bpmOk": 0.5,
+        "qtF1": null,
+        "maqamOk": null
+      },
+      "genre": {
+        "n": 2,
+        "rawF1": 0.5149283536716768,
+        "rawMel": 0.5,
+        "rhMel2": 0.3709677419354839,
+        "harm4": 0.46932496464589324,
+        "chordAcc": null,
+        "beatF1": 0.7330097087378641,
+        "bpmOk": 0.5,
+        "qtF1": null,
+        "maqamOk": null
+      },
+      "pop": {
+        "n": 2,
+        "rawF1": 0.31583447854634294,
+        "rawMel": 0.7245989304812834,
+        "rhMel2": 0.47593582887700536,
+        "harm4": 0.31291687089261044,
+        "chordAcc": 0.6872546365236225,
+        "beatF1": 0.8465436590436591,
+        "bpmOk": 0.5,
+        "qtF1": null,
+        "maqamOk": null
+      },
+      "arabic": {
+        "n": 2,
+        "rawF1": 0.713451125676831,
+        "rawMel": 0.8142857142857143,
+        "rhMel2": 0.5248768472906404,
+        "harm4": 0.8204643114525163,
+        "chordAcc": null,
+        "beatF1": 0.9925373134328358,
+        "bpmOk": 1,
+        "qtF1": 0,
+        "maqamOk": 0.5
+      },
+      "vocal": {
+        "n": 2,
+        "rawF1": 0.5170426065162907,
+        "rawMel": 0.5401544401544401,
+        "rhMel2": 0.41235521235521233,
+        "harm4": 0.4790895555088554,
+        "chordAcc": null,
+        "beatF1": null,
+        "bpmOk": null,
+        "qtF1": null,
+        "maqamOk": null
+      }
+    },
+    "n": 10
+  },
+  "test_upgraded": {
+    "label": "test_upgraded",
+    "composite": 0.687,
+    "overall": {
+      "tag": "final_test",
+      "tracks": 10,
+      "rawF1": 0.5372037613393805,
+      "rawMel": 0.7586169254100942,
+      "rhMel2": 0.6507130863539946,
+      "harm4": 0.6553683402374338,
+      "chordAcc": 0.5645728983349126,
+      "beatF1": 0.7764552099861294,
+      "bpmOk": 0.625,
+      "qtF1": 1,
+      "maqamOk": 1,
+      "playableRate": 1,
+      "xmlOkRate": 1,
+      "composite": 0.6870447566074073
+    },
+    "byCat": {
+      "orchestra": {
+        "n": 2,
+        "rawF1": 0.266133337520412,
+        "rawMel": null,
+        "rhMel2": null,
+        "harm4": 0.7878719161837627,
+        "chordAcc": null,
+        "beatF1": 0.5337301587301587,
+        "bpmOk": 0.5,
+        "qtF1": null,
+        "maqamOk": null
+      },
+      "genre": {
+        "n": 2,
+        "rawF1": 0.5272097031840941,
+        "rawMel": 0.532258064516129,
+        "rhMel2": 0.46774193548387094,
+        "harm4": 0.5431999951368915,
+        "chordAcc": null,
+        "beatF1": 0.7330097087378641,
+        "bpmOk": 0.5,
+        "qtF1": null,
+        "maqamOk": null
+      },
+      "pop": {
+        "n": 2,
+        "rawF1": 0.3305520659376618,
+        "rawMel": 0.7647058823529411,
+        "rhMel2": 0.536541889483066,
+        "harm4": 0.6546439652531382,
+        "chordAcc": 0.5645728983349126,
+        "beatF1": 0.8465436590436591,
+        "bpmOk": 0.5,
+        "qtF1": null,
+        "maqamOk": null
+      },
+      "arabic": {
+        "n": 2,
+        "rawF1": 0.9113300492610837,
+        "rawMel": 1,
+        "rhMel2": 0.9827586206896552,
+        "harm4": 0.7794531240898024,
+        "chordAcc": null,
+        "beatF1": 0.9925373134328358,
+        "bpmOk": 1,
+        "qtF1": 1,
+        "maqamOk": 1
+      },
+      "vocal": {
+        "n": 2,
+        "rawF1": 0.6507936507936509,
+        "rawMel": 0.6243243243243244,
+        "rhMel2": 0.5243243243243243,
+        "harm4": 0.5116727005235753,
+        "chordAcc": null,
+        "beatF1": null,
+        "bpmOk": null,
+        "qtF1": null,
+        "maqamOk": null
+      }
+    },
+    "n": 10
+  }
+}

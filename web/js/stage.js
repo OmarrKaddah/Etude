@@ -3,7 +3,7 @@
 // that should play it, throws sparks when it is right, and goes dull red when it is not.
 import { isBlack, noteName } from './music.js';
 
-export const HAND = { R: [255, 122, 69], L: [86, 170, 255] };
+export const HAND = { R: [255, 122, 69], L: [86, 170, 255], Q: [255, 122, 69], T: [220, 174, 98], S: [152, 198, 240] };
 const OK = [120, 230, 160], BAD = [235, 60, 70], IVORY = [255, 236, 205];
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 const ease = (a, b, k) => a + (b - a) * k;

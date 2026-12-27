@@ -8,7 +8,7 @@ on this computer only, and refuses requests from other websites.
 | Separate voice, drums, bass, guitar, piano, the rest | Demucs v4, six stems (weights download on first use, about 55 MB) | `demucs-infer` |
 | Piano, guitar, anything struck or plucked | Transkun 2 | `transkun` |
 | Bows, winds, everything else | Basic Pitch | included here |
-| Voice and bass pitch, every 10 ms | CREPE | `torchcrepe` |
+| Voice, microtonal lead and bass pitch, every 10 ms | PESTO with harmonic sub-cent refinement, or CREPE fallback | `pesto-pitch`, `torchcrepe` |
 | Beats and bar lines | Beat This!, or librosa when it cannot load (weights download on first use) | `beat-this`, `librosa` |
 | Coach | Any Ollama model | [ollama.com](https://ollama.com) |
 

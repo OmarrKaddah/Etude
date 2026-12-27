@@ -17,6 +17,7 @@
 <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
 <symbol id="i-back" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></symbol><symbol id="i-hand" viewBox="0 0 24 24"><path d="M7 12V6.500a1.500 1.500 0 0 1 3 0V11M10 10V4.500a1.500 1.500 0 0 1 3 0V10M13 10.500V6a1.500 1.500 0 0 1 3 0v6M16 11a1.500 1.500 0 0 1 3 0v4c0 3.500-2.500 6-6 6-3 0-4.500-1.500-6-4l-2-3.500a1.400 1.400 0 0 1 2.300-1.500L9 14"/></symbol>
 <symbol id="i-coach" viewBox="0 0 24 24"><path d="M4 5h16v11H11l-5 4v-4H4zM8 9h8M8 12h5"/></symbol>
+<symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></symbol>
 </defs></svg>
 
 <header class="nav"><div class="wrap">
@@ -121,8 +122,10 @@
 <aside class="drawer" id="drawer" aria-label="Practice options" aria-hidden="true">
   <div class="row between" style="margin-bottom:14px"><h2>Options</h2><button id="drawerClose">Done</button></div>
   <div class="opt"><b>How it listens</b><div class="choices" id="modeSeg"><button data-v="wait">It waits for you<span>The music moves on when you play the right keys.</span></button><button data-v="timed">Keep time<span>A count-in, a beat, and your timing is checked.</span></button><button data-v="free">Your own pace<span>No beat, but an uneven rhythm still shows.</span></button></div></div>
+  <div class="opt" id="loopOpt"><label class="switch"><span><b style="font:560 18px var(--serif)">Loop selected bars</b></span><input type="checkbox" id="loop"></label><p class="soft">Repeats the chosen bars continuously until you press Stop.</p></div>
   <div class="opt" id="ladderOpt"><label class="switch"><span><b style="font:560 18px var(--serif)">Speed ladder</b></span><input type="checkbox" id="ladder"></label><p class="soft">Loops the chosen bars. A clean pass goes up a step, a rough one comes back down, until you reach full tempo.</p></div>
   <div class="opt" id="bandOpt"><label class="switch"><span><b style="font:560 18px var(--serif)">Étude plays the other hand</b></span><input type="checkbox" id="band"></label><p class="soft">In Concert and Keep time, when you practise one hand. Headphones help if you use the microphone.</p></div>
+  <div class="opt" id="backingOpt" hidden><label class="switch"><span><b style="font:560 18px var(--serif)">Original backing track</b></span><input type="checkbox" id="backing" checked></label><p class="soft">Play along with the separated accompaniment, matched to your tempo. Headphones recommended when using the microphone.</p></div>
   <div class="opt"><b>Help on the keys</b><div class="choices" id="hintSeg"><button data-v="auto">Fades as you improve<span>Bar by bar, from everything to nothing</span></button><button data-v="full">Everything<span>Keys, names and fingers</span></button><button data-v="keys">Keys only</button><button data-v="none">None<span>Just read</span></button></div></div>
   <div class="opt" id="qtOpt" hidden><b>Quarter tones</b><div class="choices" id="qtSeg"><button data-v="retune">Retune the keys<span>True pitch. For the on-screen keys or a MIDI keyboard played through Étude.</span></button><button data-v="nearest">Nearest key<span>For an acoustic piano: the closest maqam it can play</span></button><button data-v="crush">Crush the two neighbours<span>The old pianist’s trick: brush the lower key, land on the upper</span></button></div></div>
   <div class="opt"><b>Beat</b><select id="beatSel" style="width:100%"></select></div>

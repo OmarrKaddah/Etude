@@ -49,7 +49,16 @@ export class ScoreView {
       ...(orig && bars ? { drawFromMeasureNumber: num(bars[0]), drawUpToMeasureNumber: num(bars[1]) } : {}),
       cursorsOptions: [{ type: 0, color: '#ff6a3d', alpha: 0.3, follow: false }],
     });
-    try { this.osmd.EngravingRules.FingeringPositionPolyphonic = 0; } catch { /* ignore */ }
+    try {
+      const er = this.osmd.EngravingRules;
+      er.FingeringPositionPolyphonic = 0;
+      er.RenderMeasureNumbersOnlyAtSystemStart = true;
+      er.MeasureNumberLabelHeight = 1.45;
+      er.MeasureNumberLabelOffset = 2.6;
+      er.FingeringPaddingY = 0.55;
+      er.PageBottomMargin = 3.5;
+      if (bars && bars[1] - bars[0] <= 2) er.StretchLastSystemLine = true;
+    } catch { /* ignore */ }
     await this.osmd.load(orig ? full.xml : writeMusicXML(score, { firstNumber }));
     this.osmd.zoom = zoom;
     this.osmd.render();

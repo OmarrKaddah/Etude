@@ -8,7 +8,7 @@
 //   4. notes: Viterbi over (pitch grid + silence) with the scale found in 3 as a prior, so
 //      vibrato and slides do not shatter into fragments
 import { fft } from './fft.js';
-import { fromQ24 } from './maqam.js';
+import { fromQ24, detectMaqam } from './maqam.js';
 import { median } from './music.js';
 
 export function yin(x, sr, { hop = 0.01, fmin = 65, fmax = 1300, onProgress } = {}) {
@@ -38,31 +38,83 @@ export function contourToNotes(contour, { minConf = 0.45, quarter = 'auto', minD
   // repair octave slips against the local median
   const R = Math.round(0.15 / hop); for (let i = 0; i < n; i++) if (!isNaN(cents[i])) { const w = []; for (let j = Math.max(0, i - 2 * R); j <= Math.min(n - 1, i + 2 * R); j++) if (!isNaN(cents[j])) w.push(cents[j]); const m = median(w); for (const o of [-1200, 1200]) if (Math.abs(cents[i] + o - m) < 150 && Math.abs(cents[i] - m) > 900) cents[i] += o; }
   // centre line: averaging over about one vibrato cycle leaves the note being decorated
-  const K = Math.round(0.09 / hop), mid = new Float64Array(n).fill(NaN), slope = new Float64Array(n);
+  const K = Math.round(0.07 / hop), mid = new Float64Array(n).fill(NaN), slope = new Float64Array(n);
   for (let i = 0; i < n; i++) if (!isNaN(cents[i])) { let s = 0, k = 0; for (let j = Math.max(0, i - K); j <= Math.min(n - 1, i + K); j++) if (!isNaN(cents[j]) && Math.abs(cents[j] - cents[i]) < 170) { s += cents[j]; k++; } mid[i] = s / k; }
   const S = Math.max(2, Math.round(0.05 / hop)); for (let i = S; i < n - S; i++) slope[i] = isNaN(mid[i - S]) || isNaN(mid[i + S]) ? 999 : Math.abs(mid[i + S] - mid[i - S]) / (2 * S * hop); // cents per second
-  const rest = []; for (let i = 0; i < n; i++) if (!isNaN(mid[i]) && slope[i] < 220) rest.push(mid[i]);
+  const rest = [], restT = []; for (let i = 0; i < n; i++) if (!isNaN(mid[i]) && slope[i] < 220) { rest.push(mid[i]); restT.push(contour[i].t); }
   if (rest.length < 8) return { notes: [], tuning: 0, quarter: false, degrees: [] };
-  // tuning offset: circular mean on the semitone circle (quarter tones pull it by equal and opposite amounts only if rare, so use the strongest mode)
-  const semi = new Float64Array(100); for (const c of rest) semi[((Math.round(c) % 100) + 100) % 100]++;
-  const smooth = (h, w) => h.map((_, i) => { let s = 0; for (let k = -w; k <= w; k++) s += h[(i + k + h.length) % h.length] * (1 - Math.abs(k) / (w + 1)); return s; });
-  const sm = smooth(semi, 12); let top = 0; for (let i = 0; i < 100; i++) if (sm[i] > sm[top]) top = i; const tuning = top > 50 ? top - 100 : top;
-  // where does the melody rest, over the octave, in 10-cent steps?
-  const oct = new Float64Array(1200 / RES); for (const c of rest) oct[(((Math.round((c - tuning) / RES) % 120) + 120) % 120)]++; const h = smooth(oct, 2), tot = rest.length;
-  // a quarter-tone degree is a peak of its own near x50, not the shoulder of a neighbour
-  const strength = []; for (let pc = 0; pc < 12; pc++) {
-    const c0 = pc * 10 + 5, at = (d) => h[(c0 + d + 120) % 120]; let pk = 0, pv = 0; for (let d = -2; d <= 2; d++) if (at(d) > pv) { pv = at(d); pk = d; }
-    const lo = Math.max(at(-5), at(-4)), hi = Math.max(at(5), at(4)); let mass = 0; for (let d = -2; d <= 2; d++) mass += oct[(c0 + d + 120) % 120]; mass /= tot;
-    strength.push({ q: pc * 2 + 1, mass, peak: pv > 0 && pv >= Math.max(lo, hi) * 0.8 && Math.abs(pk) <= 2 && at(pk) >= at(pk - 1) && at(pk) >= at(pk + 1), off: pk * RES });
+  // tuning offset: circular mean on the 100-cent semitone circle, balanced across pitch classes
+  // so one long sharp/flat sustained note cannot pull the global tuning away from concert pitch
+  const pcCounts = new Float64Array(12);
+  for (const c of rest) pcCounts[((Math.round(c / 100) % 12) + 12) % 12]++;
+  const pcCap = rest.length * 0.25;
+  let cs = 0, cc = 0;
+  for (const c of rest) {
+    const pc = ((Math.round(c / 100) % 12) + 12) % 12;
+    const w = pcCounts[pc] > pcCap ? pcCap / pcCounts[pc] : 1;
+    const ang = (c / 100) * 2 * Math.PI;
+    cs += w * Math.sin(ang); cc += w * Math.cos(ang);
   }
-  const qdeg = strength.filter((s) => s.peak && s.mass > 0.035), use = quarter === 'auto' ? qdeg.length > 0 && qdeg.reduce((a, b) => a + b.mass, 0) > 0.06 : !!quarter;
+  const tuning = Math.round((Math.atan2(cs, cc) * 100) / (2 * Math.PI));
+  const smooth = (h, w) => h.map((_, i) => { let s = 0; for (let k = -w; k <= w; k++) s += h[(i + k + h.length) % h.length] * (1 - Math.abs(k) / (w + 1)); return s; });
+
+  // Detect quarter-tone degrees over a slice of resting frames; requires tight centering around x50
+  // (±14 cents), standalone histogram peak (not shoulder of a neighbour), and a neutral-interval
+  // neighbour (±150 cents) as present in every quarter-tone Arabic maqam.
+  const detectDegrees = (frames, { minMass = 0.035, maxOff = 14, minPeakRatio = 0.88 } = {}) => {
+    const tot = frames.length; if (tot < 16) return [];
+    const oct = new Float64Array(1200 / RES), own24 = new Float64Array(24), bands = Array.from({ length: 12 }, () => []);
+    for (const c of frames) {
+      const rel = (((c - tuning) % 1200) + 1200) % 1200;
+      oct[Math.floor(Math.round(rel / RES)) % 120]++;
+      own24[((Math.round(rel / 50) % 24) + 24) % 24]++;
+      const pc = Math.floor(rel / 100) % 12, frac = rel - pc * 100;
+      if (frac >= 25 && frac <= 75) bands[pc].push(frac - 50);
+    }
+    const h = smooth(oct, 2), found = [];
+    for (let pc = 0; pc < 12; pc++) {
+      const c0 = pc * 10 + 5, at = (d) => h[(c0 + d + 120) % 120];
+      let pk = 0, pv = 0; for (let d = -1; d <= 1; d++) if (at(d) > pv) { pv = at(d); pk = d; }
+      const lo = Math.max(at(-5), at(-4)), hi = Math.max(at(5), at(4));
+      let mass = 0; for (let d = -2; d <= 2; d++) mass += oct[(c0 + d + 120) % 120]; mass /= tot;
+      if (mass < minMass || pv <= 0 || bands[pc].length < 6) continue;
+      const bSorted = [...bands[pc]].sort((a, b) => a - b);
+      const medOff = median(bSorted);
+      const iqr = bSorted[Math.floor(bSorted.length * 0.75)] - bSorted[Math.floor(bSorted.length * 0.25)];
+      const isPeak = pv >= Math.max(lo, hi) * minPeakRatio && at(pk) >= at(pk - 1) && at(pk) >= at(pk + 1);
+      const q = pc * 2 + 1;
+      const hasNeutral = own24[(q - 3 + 24) % 24] / tot > 0.025 || own24[(q + 3) % 24] / tot > 0.025;
+      if (isPeak && Math.abs(medOff) <= maxOff && iqr <= 34 && hasNeutral) {
+        found.push({ q, mass, off: Math.round(medOff) });
+      }
+    }
+    return found;
+  };
+
+  const qMap = new Map();
+  for (const d of detectDegrees(rest, { minMass: 0.035, maxOff: 14, minPeakRatio: 0.85 })) qMap.set(d.q, d);
+  // Windowed pass for mid-song sayr modulations (e.g., Rast -> Hijaz) on longer recordings
+  const durSpan = restT[restT.length - 1] - restT[0];
+  if (durSpan > 16) {
+    for (let t0 = restT[0]; t0 <= restT[restT.length - 1] - 6; t0 += 4) {
+      const win = []; for (let i = 0; i < rest.length; i++) if (restT[i] >= t0 && restT[i] < t0 + 12) win.push(rest[i]);
+      if (win.length < 40) continue;
+      for (const d of detectDegrees(win, { minMass: 0.075, maxOff: 11, minPeakRatio: 1.05 })) {
+        const cur = qMap.get(d.q);
+        if (!cur || d.mass > cur.mass) qMap.set(d.q, { ...d, mass: Math.max(d.mass * 0.5, cur?.mass ?? 0) });
+      }
+    }
+  }
+  const qdeg = [...qMap.values()];
+  const tot = rest.length;
+  const use = quarter === 'auto' ? qdeg.length > 0 && qdeg.reduce((a, b) => a + b.mass, 0) > 0.055 : !!quarter;
   // prior: how much of the resting time each grid pitch class owns
   const own = new Float64Array(24); for (const c of rest) { const q = Math.round((c - tuning) / 50); own[((q % 24) + 24) % 24]++; }
   const okQ = new Set(qdeg.map((d) => d.q)), cost = new Float64Array(24).map((_, q) => (q % 2 && (!use || (quarter === 'auto' && !okQ.has(q))) ? Infinity : Math.min(2.2, -0.35 * Math.log(own[q] / tot + 0.002)) - 0.35));
   // intonation of each degree as actually sung (E half-flat is rarely exactly 50)
   const centre = new Float64Array(24); for (let q = 0; q < 24; q++) { const w = rest.map((c) => (((c - tuning - q * 50 + 600) % 1200) + 1200) % 1200 - 600).filter((v) => Math.abs(v) < 32); centre[q] = w.length > 12 ? Math.max(-22, Math.min(22, median(w))) : 0; }
   const all = []; for (let i = 0; i < n; i++) if (!isNaN(mid[i])) all.push(mid[i]); all.sort((a, b) => a - b); const loQ = Math.floor((all[0] - tuning) / 50) - 1, hiQ = Math.ceil((all[all.length - 1] - tuning) / 50) + 1, M = hiQ - loQ + 2; // last state = silence
-  const D = new Float64Array(M).fill(0), back = []; const STAY = 0, MOVE = 5.5, SIL = 3.2;
+  const D = new Float64Array(M).fill(0), back = []; const STAY = 0, MOVE = 4.8, SIL = 3.0;
   for (let i = 0; i < n; i++) {
     let b = 0; for (let s = 1; s < M; s++) if (D[s] < D[b]) b = s; const bd = D[b], bk = new Int16Array(M), v = !isNaN(mid[i]), onset = i > 2 && contour[i].a > 1.7 * contour[i - 3].a + 1e-5;
     const ND = new Float64Array(M);
@@ -76,15 +128,26 @@ export function contourToNotes(contour, { minConf = 0.45, quarter = 'auto', minD
   let notes = []; const peakA = Math.max(...contour.map((p) => p.a)); let a = 0;
   const flush = (i0, i1) => { if (path[i0] === M - 1 || (i1 - i0) * hop < minDur) return; const q = path[i0] + loQ, seg = []; let amp = 0; for (let i = i0; i < i1; i++) { if (!isNaN(cents[i])) seg.push(cents[i]); amp = Math.max(amp, contour[i].a); } if (seg.length < (i1 - i0) * 0.4 || amp < 0.05 * peakA) return; notes.push({ ...fromQ24(q), raw: Math.round(median(seg) - tuning - q * 50), start: contour[i0].t - hop / 2, dur: (i1 - i0) * hop, vel: Math.round(45 + 70 * Math.sqrt(amp / peakA)) }); };
   for (let i = 1; i <= n; i++) if (i === n || path[i] !== path[a]) { flush(a, i); a = i; }
-  // the grid line a slide crosses on its way is not a note: hand its time to the arrival
+  // the grid line a slide or phrase-opening vocal scoop crosses on its way is not a note: hand its time to the arrival
+  const Q = (v) => v.midi * 2 + (v.cents ?? 0) / 50;
   notes = notes.filter((x, k) => {
-    const p = notes[k - 1], y = notes[k + 1]; if (!p || !y || x.dur > 0.14) return true; const Q = (v) => v.midi * 2 + (v.cents ?? 0) / 50, touch = x.start - (p.start + p.dur) < 0.03 && y.start - (x.start + x.dur) < 0.03;
-    const i0 = Math.max(0, Math.round((x.start - contour[0].t) / hop)), i1 = i0 + Math.round(x.dur / hop); let sl = 0; for (let i = i0; i < i1; i++) sl += Math.min(3000, slope[i] ?? 0); sl /= Math.max(1, i1 - i0);
-    if (touch && (Q(x) - Q(p)) * (Q(y) - Q(x)) > 0 && sl > 350) { y.dur += y.start - x.start; y.start = x.start; return false; } return true;
+    const p = notes[k - 1], y = notes[k + 1]; if (!y || x.dur > 0.15) return true;
+    const touchNext = y.start - (x.start + x.dur) < 0.03;
+    const i0 = Math.max(0, Math.round((x.start - contour[0].t) / hop)), i1 = i0 + Math.round(x.dur / hop);
+    let sl = 0; for (let i = i0; i < i1; i++) sl += Math.min(3000, slope[i] ?? 0); sl /= Math.max(1, i1 - i0);
+    if (p && touchNext && x.start - (p.start + p.dur) < 0.03 && (Q(x) - Q(p)) * (Q(y) - Q(x)) > 0 && sl > 320) {
+      y.dur += y.start - x.start; y.start = x.start; return false;
+    }
+    // Opening scoop into a longer sustained note after a rest
+    const afterGap = !p || x.start - (p.start + p.dur) >= 0.08;
+    if (afterGap && touchNext && x.dur <= 0.13 && y.dur >= Math.max(0.28, x.dur * 2.4) && Math.abs(Q(y) - Q(x)) <= 4 && sl > 220) {
+      y.dur += y.start - x.start; y.start = x.start; return false;
+    }
+    return true;
   });
   // repeated notes: a dip and a new attack inside one long note
   const out = []; for (const nt of notes) {
-    const i0 = Math.round((nt.start - contour[0].t) / hop) + 6, i1 = Math.round((nt.start + nt.dur - contour[0].t) / hop) - 5; let cut = nt.start, last = i0;
+    const i0 = Math.max(0, Math.round((nt.start - contour[0].t) / hop) + 6), i1 = Math.min(n, Math.round((nt.start + nt.dur - contour[0].t) / hop) - 5); let cut = nt.start, last = i0;
     for (let i = i0; i < i1; i++) { const p = contour[i].a, lo = Math.min(...contour.slice(Math.max(0, i - 6), i).map((c) => c.a)); if (i - last > 9 && p > lo * 2.1 && p > peakA * 0.08) { const t = contour[i].t - 0.03; out.push({ ...nt, start: cut, dur: t - cut }); cut = t; last = i; } }
     out.push({ ...nt, start: cut, dur: nt.start + nt.dur - cut });
   }
@@ -97,5 +160,12 @@ export function contourToNotes(contour, { minConf = 0.45, quarter = 'auto', minD
     if (p && p.midi === x.midi && (p.cents ?? 0) === (x.cents ?? 0) && x.start - end < 0.16 && low(end - 0.08, x.start + 0.05) > 0.5 * Math.min(high(end - 0.3, end), high(x.start, x.start + 0.2))) p.dur = x.start + x.dur - p.start; else joined.push(x);
   }
   for (const x of joined) if (!x.cents) delete x.cents;
+  if (quarter === 'auto' && use && joined.length >= 12) {
+    const qtShare = joined.filter((x) => Math.abs(x.cents ?? 0) >= 25).length / joined.length;
+    const dm = detectMaqam(joined);
+    if (dm[0]?.maqam.pianoReady && qtShare < 0.22) {
+      return contourToNotes(contour, { minConf, quarter: false, minDur });
+    }
+  }
   return { notes: joined, tuning, quarter: use, degrees: qdeg.map((d) => ({ ...fromQ24(d.q), share: d.mass, sung: d.off + (d.q % 2 ? 50 : 0) })) };
 }

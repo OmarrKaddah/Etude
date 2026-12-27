@@ -76,11 +76,16 @@ export function signature(m, tonicMidi = 60 + m.tonic) {
 export function detectMaqam(notes) {
   if (!notes.length) return [];
   const h = new Float64Array(24), rest = new Float64Array(24), s = [...notes].sort((a, b) => a.start - b.start); let tot = 0, rt = 0;
+  const durs = s.map((n) => n.dur).sort((a, b) => a - b);
+  const longDur = Math.min(2, Math.max(0.95, (durs[durs.length >> 1] || 0.5) * 2.5));
   s.forEach((n, i) => {
     const q = mod(q24(n), 24), next = s[i + 1], d = Math.min(n.dur, 4); h[q] += d; tot += d;
-    const end = !next || next.start - (n.start + n.dur) > 0.6 || n.dur >= 2; if (end) { const w = Math.min(n.dur, 4) + 0.5; rest[q] += w; rt += w; }
+    const end = !next || next.start - (n.start + n.dur) > 0.6 || n.dur >= longDur;
+    if (end) { const w = Math.min(n.dur, 4) + (n.dur >= longDur || (next && next.start - (n.start + n.dur) > 0.6) ? 0.5 : 0.15); rest[q] += w; rt += w; }
   });
-  const last = mod(q24(s[s.length - 1]), 24); rest[last] += rt * 0.35 + 1; rt += rt * 0.35 + 1;
+  const lastNote = s[s.length - 1], last = mod(q24(lastNote), 24);
+  const lastBonus = lastNote.dur >= longDur ? rt * 0.35 + 1 : rt * 0.12 + 0.25;
+  rest[last] += lastBonus; rt += lastBonus;
   const out = [];
   for (const m of MAQAMAT) for (let t = 0; t < 24; t++) {
     const sc = m.steps.map((x) => mod(t + x, 24)); let cov = 0, miss = 0;

@@ -40,16 +40,22 @@ export function reduceParts(src, { level = 5, melody = [], transpose = 0 } = {})
   const uniq = new Map();
   for (const n of parts) { const k = `${n.midi}:${Math.round(n.start * 12)}`, u = uniq.get(k); if (!u) uniq.set(k, n); else { u.dur = Math.max(u.dur, n.dur); u.vel = Math.max(u.vel ?? 64, n.vel ?? 64); u.dbl = (u.dbl ?? 1) + 1; if (n.role === 'melody') u.role = 'melody'; } }
   const all = [...uniq.values()], mel = all.filter(isMel); for (const m of mel) m.mel = true;
-  const rest = calm(all.filter((n) => !n.mel), 0.3 / spq);
+  const rest = calm(all.filter((n) => !n.mel), 0.20 / spq);
   const pool = [...mel, ...rest].sort((a, b) => a.start - b.start || a.midi - b.midi);
   // group simultaneous attacks
-  const evs = []; for (const n of pool) { const e = evs[evs.length - 1]; if (e && n.start - e.t < 0.06) e.ns.push(n); else evs.push({ t: n.start, ns: [n] }); }
+  const evs = []; for (const n of pool) { const e = evs[evs.length - 1]; if (e && n.start - e.t < Math.max(0.06, 0.035 / spq)) e.ns.push(n); else evs.push({ t: n.start, ns: [n] }); }
   const out = [], held = { R: [], L: [] }, lastAtk = { R: -99, L: -99 };
-  let anchorR = 72;
+  const minHold = Math.max(0.125, Math.min(0.5, Math.round((0.12 / spq) * 4) / 4));
+  let anchorR = 72, prevR = [], prevL = [];
   for (const e of evs) {
     const sounding = pool.filter((n) => n.start <= e.t + EPS && n.start + n.dur > e.t + 0.05);
     const low = Math.min(...sounding.map((n) => n.midi)), root = pc(low);
-    const m = e.ns.filter((n) => n.mel).sort((a, b) => b.midi - a.midi)[0]; if (m) anchorR = m.midi;
+    const m = e.ns.filter((n) => n.mel).sort((a, b) => b.midi - a.midi)[0];
+    if (m) anchorR = m.midi;
+    else if (e.ns.length) {
+      const topP = Math.max(...e.ns.map((n) => n.midi));
+      if (topP >= 55) anchorR = 0.7 * anchorR + 0.3 * topP;
+    }
     const seen = new Set();
     const w = (n) => {
       if (n === m) return 100;
@@ -80,7 +86,9 @@ export function reduceParts(src, { level = 5, melody = [], transpose = 0 } = {})
         const p = p0 + s; if (p < 28 || p > 103) continue; if (h === 'L' && p > 67) continue; if (h === 'R' && p < 50) continue;
         if (n === m && h === 'L') continue; if (strong && n !== m && h === 'R') continue;
         const free = h === 'R' && !m && held.R.some((x) => x.src.mel) ? 4 : 0; // do not disturb a held tune
-        if (fits(h, p, strong)) opts.push([Math.abs(s) / 12 * 3 + free + (h === 'R' ? Math.abs(p - anchorR) / 12 : 0), h, p]);
+        const prev = h === 'R' ? prevR : prevL;
+        const vl = prev.length ? Math.min(...prev.map((q) => Math.abs(p - q))) / 18 : 0; // smooth voice leading
+        if (fits(h, p, strong)) opts.push([Math.abs(s) / 12 * 3 + free + vl + (h === 'R' ? Math.abs(p - anchorR) / 12 : 0), h, p]);
       }
       if (!opts.length) { if (n === m) { put('R', n, Math.max(50, p0)); seen.add(pc(p0)); } continue; }
       opts.sort((a, b) => a[0] - b[0]); const [c, h, p] = opts[0]; if (!strong && c * 1.2 > weight) continue;
@@ -88,8 +96,9 @@ export function reduceParts(src, { level = 5, melody = [], transpose = 0 } = {})
     }
     // a new attack ends whatever the hand can no longer hold (the pedal, not the finger, sustains)
     for (const h of ['R', 'L']) if (now[h].length) {
-      for (const x of held[h]) { const span = [...now[h].map((y) => y.midi), x.midi]; if (now[h].some((y) => y.midi === x.midi) || Math.max(...span) - Math.min(...span) > lim.reach || held[h].length + now[h].length > 5) x.dur = Math.max(0.125, e.t - x.start); }
+      for (const x of held[h]) { const span = [...now[h].map((y) => y.midi), x.midi]; if (now[h].some((y) => y.midi === x.midi) || Math.max(...span) - Math.min(...span) > lim.reach || held[h].length + now[h].length > 5) x.dur = Math.max(minHold, e.t - x.start); }
       held[h] = [...held[h].filter((x) => x.start + x.dur > e.t + 0.05), ...now[h]]; lastAtk[h] = e.t; out.push(...now[h]);
+      if (h === 'R') prevR = now.R.map((x) => x.midi); else prevL = now.L.map((x) => x.midi);
     }
   }
   const T = transpose, notes = out.map(({ src: s0, ...n }) => ({ ...n, midi: n.midi + T, dur: Math.max(0.125, n.dur) }));

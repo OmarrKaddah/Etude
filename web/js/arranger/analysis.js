@@ -97,9 +97,9 @@ export function quantizeBeats(positions, { allowTriplets = true } = {}) {
   return q;
 }
 
-// Meter (3 or 4 beats per bar) and downbeat phase from where bass notes and chord
+// Meter (2, 3, 4 or 5/10-8 beats per bar) and downbeat phase from where bass notes and chord
 // changes fall. Returns {beatsPerBar, phase} with phase in beats (0..beatsPerBar-1).
-export function estimateMeter(notesQn) {
+export function estimateMeter(notesQn, { candidates = [4, 3] } = {}) {
   let best = { score: -Infinity, beatsPerBar: 4, phase: 0 };
   const w = new Map();
   for (const n of notesQn) {
@@ -108,11 +108,12 @@ export function estimateMeter(notesQn) {
     const weight = (n.midi < 55 ? 2 : 1) * Math.min(4, n.dur);
     w.set(b, (w.get(b) ?? 0) + weight);
   }
-  for (const bpb of [4, 3]) {
+  for (const bpb of candidates) {
+    const pen = bpb === 4 ? 0 : bpb === 3 ? 0.15 : bpb === 5 ? 0.22 : 0.25;
     for (let ph = 0; ph < bpb; ph++) {
       let on = 0, off = 0, nOn = 0, nOff = 0;
       for (const [b, v] of w) { if (((b - ph) % bpb + bpb) % bpb === 0) { on += v; nOn++; } else { off += v; nOff++; } }
-      const score = (on / Math.max(1, nOn)) - (off / Math.max(1, nOff)) - (bpb === 3 ? 0.15 : 0) + (ph === 0 ? 0.08 * (on / Math.max(1, nOn)) : 0); // ties go to 'starts on the downbeat'
+      const score = (on / Math.max(1, nOn)) - (off / Math.max(1, nOff)) - pen + (ph === 0 ? 0.08 * (on / Math.max(1, nOn)) : 0); // ties go to 'starts on the downbeat'
       if (score > best.score) best = { score, beatsPerBar: bpb, phase: ph };
     }
   }
@@ -123,8 +124,31 @@ export function estimateMeter(notesQn) {
 // `given`: beat times from a dedicated beat tracker, when one listened to the audio.
 export function rhythmAnalysis(notes, { fps = 100, beats: given = null, downbeats = null } = {}) {
   let beats = given?.length > 8 ? given : null, bpm;
-  if (beats) { const d = beats.slice(1).map((b, i) => b - beats[i]); bpm = 60 / median(d); while (bpm > 170) { beats = beats.filter((_, i) => i % 2 === 0); bpm /= 2; } }
-  else { const env = onsetEnvelope(notes, fps), e = estimateTempo(env, fps); bpm = e.bpm; beats = trackBeats(env, fps, e.period); }
+  let givenTrusted = !!beats;
+  if (beats) {
+    const d = beats.slice(1).map((b, i) => b - beats[i]);
+    const medD = median(d);
+    bpm = 60 / medD;
+    // Detect irregular eighth-note tracking on asymmetric meters (e.g. 10/8 Sama'i):
+    // if neural beats skip >20% of expected pulses and mark >55% of beats as downbeats, rebuild a steady quarter-note grid.
+    const span = beats[beats.length - 1] - beats[0];
+    const expected = span / medD + 1;
+    const degenerateDB = downbeats?.length > 3 && downbeats.length > beats.length * 0.55;
+    if (bpm > 115 && beats.length < expected * 0.82 && degenerateDB) {
+      bpm /= 2;
+      const period = 60 / bpm;
+      const start = beats[0];
+      const end = Math.max(beats[beats.length - 1], ...notes.map((n) => n.start + n.dur)) + period;
+      beats = [];
+      for (let t = start; t <= end; t += period) beats.push(t);
+      givenTrusted = false;
+    } else {
+      // Only halve extreme tempos (>240 bpm); neural beat trackers already disambiguate fast allegros (180-220 bpm)
+      while (bpm > 240) { beats = beats.filter((_, i) => i % 2 === 0); bpm /= 2; }
+    }
+  } else {
+    const env = onsetEnvelope(notes, fps), e = estimateTempo(env, fps); bpm = e.bpm; beats = trackBeats(env, fps, e.period);
+  }
   const starts = notes.map((n) => secToBeat(beats, n.start));
   const ends = notes.map((n) => secToBeat(beats, n.start + n.dur));
   const qs = quantizeBeats(starts);
@@ -137,14 +161,22 @@ export function rhythmAnalysis(notes, { fps = 100, beats: given = null, downbeat
   const minStart = Math.min(...out.map((n) => n.start));
   const shift = Math.floor(minStart);
   for (const n of out) n.start -= shift;
-  let meter = estimateMeter(out);
-  if (downbeats?.length > 3) { // counted bars beat guessed ones
+  let meter = estimateMeter(out, { candidates: givenTrusted ? [4, 3] : [4, 3, 5] });
+  let time = meter.beatsPerBar === 5 ? [10, 8] : [meter.beatsPerBar, 4];
+  if (givenTrusted && downbeats?.length > 3 && downbeats.length <= beats.length * 0.55) { // counted bars beat guessed ones
     const at = downbeats.map((t) => Math.round(secToBeat(beats, t)) - shift), gap = median(at.slice(1).map((b, i) => b - at[i]));
-    if (gap >= 2 && gap <= 7) { const votes = new Array(gap).fill(0); for (const b of at) votes[((b % gap) + gap) % gap]++; meter = { beatsPerBar: gap, phase: votes.indexOf(Math.max(...votes)) }; }
+    if (gap === 10 && bpm > 110) {
+      // 10 eighth-note pulses per bar (Sama'i Thaqil) -> convert to 10/8 at quarter-note tempo
+      time = [10, 8]; meter = { beatsPerBar: 5, phase: 0 };
+    } else if (gap >= 2 && gap <= 7) {
+      const votes = new Array(gap).fill(0); for (const b of at) votes[((b % gap) + gap) % gap]++;
+      meter = { beatsPerBar: gap, phase: votes.indexOf(Math.max(...votes)) };
+      time = gap === 5 ? [10, 8] : gap === 6 && bpm >= 135 ? [6, 8] : [gap, 4];
+    }
   }
   // pickup: notes before the first downbeat
   const phase = meter.phase;
-  return { notes: out, bpm, beats, beatsPerBar: meter.beatsPerBar, pickup: phase };
+  return { notes: out, bpm, beats, beatsPerBar: meter.beatsPerBar, time, pickup: phase, shift };
 }
 
 // ---------------------------------------------------------------- key
@@ -186,9 +218,9 @@ export function fifthsOf(tonic, mode) {
 
 // ---------------------------------------------------------------- chords
 export const QUALITIES = {
-  maj: [0, 4, 7], min: [0, 3, 7], dom7: [0, 4, 7, 10], min7: [0, 3, 7, 10], dim: [0, 3, 6],
+  maj: [0, 4, 7], min: [0, 3, 7], dom7: [0, 4, 7, 10], maj7: [0, 4, 7, 11], min7: [0, 3, 7, 10], dim: [0, 3, 6], sus4: [0, 5, 7], sus2: [0, 2, 7], aug: [0, 4, 8],
 };
-const QUAL_NAMES = { maj: '', min: 'm', dom7: '7', min7: 'm7', dim: '°' };
+const QUAL_NAMES = { maj: '', min: 'm', dom7: '7', maj7: 'maj7', min7: 'm7', dim: '°', sus4: 'sus4', sus2: 'sus2', aug: '+' };
 const PC_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 export const chordName = (c) => (c ? PC_NAMES[c.root] + QUAL_NAMES[c.quality] : 'N.C.');
 
@@ -207,36 +239,73 @@ function diatonicBonus(ch, key) {
 }
 
 // Segment-wise chord recognition with HMM smoothing.
-// segments: [{start, end}] in qn. Returns [{start, end, root, quality, name}]
-export function recognizeChords(notes, segments, key, { stay = 0.35 } = {}) {
+// Optional direct harmonic-stem CQT chroma (`chroma: { hop, hpcp, bass }` + `beatToSec`) is fused
+// with note PCP when present, dramatically improving harmony recognition on full studio mixes.
+export function recognizeChords(notes, segments, key, { stay = 0.35, chroma = null, beatToSec = null } = {}) {
   const emis = segments.map((seg) => {
     const pcp = new Array(12).fill(0);
-    let lowest = null, lowDur = 0;
+    let lowest = null;
     for (const n of notes) {
       const ov = Math.min(n.start + n.dur, seg.end) - Math.max(n.start, seg.start);
       if (ov <= 0) continue;
       const onsetHere = n.start >= seg.start - 1e-6;
-      // structural tones: notes on the segment's first beat and long notes count more
       const onBeat = Math.abs(n.start - Math.round(n.start)) < 1e-3;
       const first = Math.abs(n.start - seg.start) < 1e-3;
       const w = ov * (onsetHere ? 1.2 : 0.8) * (n.midi < 55 ? 1.3 : 1) * (first ? 1.6 : onBeat ? 1.15 : 0.7);
-      pcp[n.midi % 12] += w;
-      if (lowest === null || n.midi < lowest) { lowest = n.midi; lowDur = ov; }
+      pcp[((n.midi % 12) + 12) % 12] += w;
+      if (lowest === null || n.midi < lowest) lowest = n.midi;
     }
     const tot = pcp.reduce((s, x) => s + x, 0);
+    const npcp = tot > 0 ? pcp.map((x) => x / tot) : new Array(12).fill(0);
+
+    // Fuse direct harmonic-stem audio CQT chroma + bass chroma when available
+    let audioH = null, audioB = null;
+    if (chroma?.hpcp?.length && beatToSec) {
+      const t0 = beatToSec(seg.start), t1 = beatToSec(seg.end);
+      const f0 = Math.max(0, Math.floor(t0 / chroma.hop)), f1 = Math.min(chroma.hpcp.length - 1, Math.ceil(t1 / chroma.hop));
+      if (f1 >= f0) {
+        audioH = new Array(12).fill(0); audioB = new Array(12).fill(0);
+        let cnt = 0;
+        for (let f = f0; f <= f1; f++) {
+          const h = chroma.hpcp[f], b = chroma.bass?.[f];
+          if (!h) continue;
+          for (let k = 0; k < 12; k++) { audioH[k] += h[k]; if (b) audioB[k] += b[k]; }
+          cnt++;
+        }
+        if (cnt > 0) {
+          const hs = audioH.reduce((a, b) => a + b, 0) + 1e-9;
+          const bs = audioB.reduce((a, b) => a + b, 0) + 1e-9;
+          for (let k = 0; k < 12; k++) { audioH[k] /= hs; audioB[k] /= bs; }
+        } else { audioH = null; audioB = null; }
+      }
+    }
+
+    const mix = audioH ? npcp.map((v, k) => (tot > 0 ? 0.28 * v + 0.72 * audioH[k] : audioH[k])) : npcp;
+    const hasData = tot > 0 || !!audioH;
+
     return ALL_CHORDS.map((ch) => {
-      if (!tot) return 0;
+      if (!hasData) return 0;
       let inC = 0;
-      for (const pc of ch.pcs) inC += pcp[pc];
-      const out = tot - inC;
-      let s = inC / tot - 0.6 * (out / tot);
-      // a chord whose tones are not all present is less likely (esp. sevenths)
-      const missing = ch.pcs.filter((pc) => pcp[pc] < 0.08 * tot).length;
+      for (const pc of ch.pcs) inC += mix[pc];
+      const out = 1 - inC;
+      let s = inC - 0.6 * out;
+      const missing = ch.pcs.filter((pc) => mix[pc] < 0.08).length;
       s -= missing * (ch.pcs.length === 4 ? 0.12 : 0.08);
-      if (lowest !== null && lowest < 57 && lowest % 12 === ch.root) s += 0.3; // bass register only
-      if (ch.pcs.length === 4) s -= 0.08; // prefer triads
-      if (ch.pcs.length === 4 && pcp[ch.pcs[3]] < 0.15 * tot) s -= 0.1; // seventh only if clearly present
-      if (ch.quality === 'dim') s -= 0.12;
+      if (audioB) {
+        s += 0.42 * audioB[ch.root];
+        // Slash chords / first inversion: third in bass still supports the triad
+        if (ch.pcs.length >= 2 && (ch.quality === 'maj' || ch.quality === 'min')) s += 0.16 * audioB[ch.pcs[1]];
+      } else if (lowest !== null && lowest < 57 && ((lowest % 12) + 12) % 12 === ch.root) {
+        s += 0.3;
+      }
+      if (ch.pcs.length === 4) s -= 0.09; // prefer triads unless seventh is clear
+      if (ch.pcs.length === 4 && mix[ch.pcs[3]] < 0.15) s -= 0.12;
+      if (ch.quality === 'dim' || ch.quality === 'aug') s -= 0.18;
+      if (ch.quality === 'sus2' || ch.quality === 'sus4') {
+        // Only choose sus2/sus4 when both major and minor thirds are clearly absent
+        const third = Math.max(mix[(ch.root + 3) % 12], mix[(ch.root + 4) % 12]);
+        s -= third > 0.06 ? 0.35 : 0.20;
+      }
       s += diatonicBonus(ch, key);
       return s;
     });

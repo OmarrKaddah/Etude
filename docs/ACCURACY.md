@@ -76,6 +76,46 @@ mastered recordings.
 - The fallback beat tracker starts from 90 bpm. It had doubled five of the eight tempos; now four of
   those five are right and winds is still wrong (83 for 70). This came after the table above.
 
+## Real-audio multi-genre benchmark
+
+`research/real_bench.py` and `research/real_eval.mjs` evaluate the complete audio-to-piano pipeline
+(Demucs six-stem separation → Transkun / Basic Pitch / PESTO → `partsToScore` → Level 2 & Level 4
+two-hand arrangement → MusicXML round-trip) on **24 multi-genre recordings** split into **14 Dev**
+tracks (used for iterative hill-climbing) and **10 strictly Held-Out Test** tracks (never inspected
+during tuning): RWC 2.0 real pop, classical/orchestral, genre, and solo piano recordings with
+human-annotated beats/chords/MIDIs, VOCADITO real human singing, and multi-instrument Arabic maqam
+ensembles (quarter tones and 10/8 *Sama'i Thaqil*). Results: `research/results/real_benchmark.json`.
+
+### 14 Dev tracks (tuned on)
+
+| Metric | Baseline | Upgraded | Delta |
+|---|---:|---:|---:|
+| **Composite score** | 54.4% | **75.5%** | **+21.1 pts** |
+| Raw note F1 | 54.3% | **57.1%** | +2.8 pts |
+| RH melody recall (Level 2) | 40.0% | **65.3%** | **+25.3 pts** |
+| Harmony similarity (Level 4) | 56.6% | **59.8%** | +3.2 pts |
+| Exact BPM accuracy | 63.6% | **90.9%** | **+27.3 pts** |
+| Quarter-tone F1 (Arabic) | 0.0% | **89.6%** | **+89.6 pts** |
+| Arabic maqam accuracy | 33.3% | **100.0%** | **+66.7 pts** |
+| Playability & MusicXML round-trip | 100% / 100% | **100% / 100%** | — |
+
+### 10 Held-Out Test tracks (untouched until final evaluation)
+
+| Metric | Baseline | Upgraded | Delta |
+|---|---:|---:|---:|
+| **Composite score** | 50.6% | **68.7%** | **+18.1 pts** |
+| Raw note F1 | 46.8% | **53.7%** | +6.9 pts |
+| RH melody recall (Level 2) | 45.7% | **65.1%** | **+19.4 pts** |
+| Harmony similarity (Level 4) | 52.7% | **65.5%** | **+12.8 pts** |
+| Orchestra L4 harmony | 55.3% | **78.8%** | **+23.5 pts** |
+| Pop L4 harmony | 31.3% | **65.5%** | **+34.2 pts** |
+| Real vocal Raw F1 / L2 melody | 51.7% / 41.2% | **65.1% / 52.4%** | **+13.4 / +11.2 pts** |
+| Arabic L2 melody recall | 52.5% | **98.3%** | **+45.8 pts** |
+| Quarter-tone F1 (Maqam Saba) | 0.0% | **100.0%** | **+100.0 pts** |
+| Arabic maqam accuracy | 50.0% | **100.0%** | **+50.0 pts** |
+| Western false quarter-tone triggers | 2 / 8 | **0 / 8** | eliminated |
+| Playability & MusicXML round-trip | 100% / 100% | **100% / 100%** | — |
+
 ## Quarter tones
 
 `tests/pitch.test.mjs`: 36 synthetic melodies, the twelve maqamat in three voices each. All 36 were
@@ -84,8 +124,6 @@ correctly judged to contain quarter tones or not.
 ## Not tested
 
 - A real piano, player and microphone.
-- Six-stem Demucs and Beat This!, which the start scripts install. The ensemble table used four-stem
-  Demucs and librosa.
 - A real Ollama model. The path was tested with a stand-in server.
 - `start.bat` on Windows. `start.sh --lite` was tested on Linux.
 - Camera fingering, which is experimental.

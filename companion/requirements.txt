@@ -9,5 +9,6 @@ onnxruntime
 transkun==2.0.1
 moduleconf
 torchcrepe
+pesto-pitch
 demucs-infer
 beat-this
