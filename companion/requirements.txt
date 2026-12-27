@@ -1,0 +1,13 @@
+# Everything here is optional: the app runs without it. torch is installed first by the
+# start scripts, with GPU support when an NVIDIA card is found.
+numpy
+scipy
+soxr
+librosa
+imageio-ffmpeg
+onnxruntime
+transkun==2.0.1
+moduleconf
+torchcrepe
+demucs-infer
+beat-this
